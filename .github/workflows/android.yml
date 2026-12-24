@@ -1,0 +1,41 @@
+name: android
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "assets/fonts/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", "assets/fonts/**", ".github/workflows/android.yml"]
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: check and build
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sonora-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

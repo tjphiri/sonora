@@ -1,0 +1,10 @@
+<!-- Written by android/scripts/icons.mjs from assets/icons/common/explicit.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:pathData="M5.25 3h5.5v1.5h-4v2.75h3.5v1.5h-3.5v2.75h4V13h-5.5z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

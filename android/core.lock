@@ -1,0 +1,4 @@
+# The build of sonora-core the app links, from the releases of sonorahq/sonora-core.
+# It has to be the revision the root Cargo.toml pins, so phone and desktop follow the same rules.
+tag=mobile-v2
+sha256=df35b40c5ed9bb0068dfb22f809224573521237ceb65b7a38e9f3f4c6e2d950f
