@@ -21,6 +21,7 @@ import org.sonorahq.sonora.core.Item
 import org.sonorahq.sonora.core.Sonora
 import org.sonorahq.sonora.core.Track
 import org.sonorahq.sonora.model.Core
+import org.sonorahq.sonora.model.Message
 
 enum class Tab(val title: Int, val icon: Int) {
     Home(R.string.home, R.drawable.ic_house),
@@ -63,7 +64,10 @@ class Entry(val screen: Screen) {
 val LocalEntry = staticCompositionLocalOf<Entry> { error("no page") }
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("no navigator") }
 
-/** Where the listener is: a stack of pages for every tab, and what lies over them. */
+/**
+ * Where the listener is: a stack of pages for every tab, and what lies over them. Only the main
+ * thread may move it, since drawing the pages of another account moves it too.
+ */
 class Navigator : ViewModel() {
     private val stacks: Map<Tab, SnapshotStateList<Entry>> =
         Tab.entries.associateWith { mutableStateListOf(Entry(Screen.Root(it))) }
@@ -102,6 +106,8 @@ class Navigator : ViewModel() {
             is Item.Playlist -> open(Screen.Playlist(item.playlist.provider, item.playlist.id))
             is Item.Genre -> open(Screen.Browse(item.genre.provider, BrowsePage.Genre(item.genre.id, item.genre.name), item.genre.name))
             is Item.Track, is Item.Station -> play(item)
+            // The profiles of other listeners have no page here yet.
+            is Item.Account -> Core.say(Message.Text(R.string.link_nowhere))
         }
     }
 

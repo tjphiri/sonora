@@ -43,6 +43,7 @@ import org.sonorahq.sonora.core.QueuePlace
 import org.sonorahq.sonora.core.Sieve
 import org.sonorahq.sonora.core.Sonora
 import org.sonorahq.sonora.core.Track
+import org.sonorahq.sonora.files.PhoneFiles
 import org.sonorahq.sonora.model.Core
 import org.sonorahq.sonora.model.Message
 
@@ -63,6 +64,7 @@ fun TrackMenu(track: Track, close: () -> Unit) {
     val context = LocalContext.current
     val sonora = Core.sonora ?: return
     val kept by Core.kept.collectAsStateWithLifecycle()
+    val phone by PhoneFiles.slug.collectAsStateWithLifecycle()
     val abilities = remember(track) { sonora.abilities(track.provider) }
     val signedIn = Core.account(track.provider)?.authenticated == true
     fun act(work: () -> Unit) {
@@ -87,7 +89,7 @@ fun TrackMenu(track: Track, close: () -> Unit) {
                 }
             }
             if (abilities.playlists) Choice(R.drawable.ic_list_plus, stringResource(R.string.add_to_playlist)) { act { navigator.adding = listOf(track) } }
-            if (sonora.offersDownloads(track.provider) && track.playable) when (sonora.trackDownload(track.provider, track.id)) {
+            if (sonora.offersDownloads(track.provider) && track.provider != phone && track.playable) when (sonora.trackDownload(track.provider, track.id)) {
                 null, DownloadState.FAILED -> Choice(R.drawable.ic_download, stringResource(R.string.download)) {
                     act { Core.act { downloadTracks(track.provider, listOf(track.id)) } }
                 }

@@ -10,7 +10,7 @@ plugins {
 
 /** Downloads the pinned build of sonora-core, refuses it when its checksum is off, and unpacks it. */
 abstract class FetchCore : DefaultTask() {
-    @get:Input abstract val tag: Property<String>
+    @get:Input abstract val commit: Property<String>
     @get:Input abstract val sha256: Property<String>
     @get:OutputDirectory abstract val out: DirectoryProperty
     @get:Inject abstract val files: FileSystemOperations
@@ -19,11 +19,15 @@ abstract class FetchCore : DefaultTask() {
     @TaskAction
     fun fetch() {
         val archive = temporaryDir.resolve("android.tar.gz")
-        val url = "https://github.com/sonorahq/sonora-core/releases/download/${tag.get()}/android.tar.gz"
-        URI(url).toURL().openStream().use { from -> archive.outputStream().use { from.copyTo(it) } }
+        // The registry hands a pass for public packages to anyone, and names each file by its checksum.
+        val pass = URI("https://ghcr.io/token?service=ghcr.io&scope=repository:sonorahq/sonora-core:pull").toURL().readText()
+        val token = checkNotNull(Regex("\"token\":\"([^\"]+)\"").find(pass)) { "ghcr.io handed out no pass" }.groupValues[1]
+        val file = URI("https://ghcr.io/v2/sonorahq/sonora-core/blobs/sha256:${sha256.get()}").toURL().openConnection()
+        file.setRequestProperty("Authorization", "Bearer $token")
+        file.getInputStream().use { from -> archive.outputStream().use { from.copyTo(it) } }
         val found = MessageDigest.getInstance("SHA-256").digest(archive.readBytes())
             .joinToString("") { "%02x".format(it) }
-        check(found == sha256.get()) { "sonora-core ${tag.get()} has checksum $found, core.lock names ${sha256.get()}" }
+        check(found == sha256.get()) { "sonora-core ${commit.get()} has checksum $found, core.lock names ${sha256.get()}" }
         files.sync {
             from(archives.tarTree(archives.gzip(archive)))
             into(out)
@@ -44,7 +48,7 @@ abstract class CopyFonts : DefaultTask() {
 
 val lock = Properties().apply { rootProject.file("core.lock").inputStream().use(::load) }
 val fetchCore = tasks.register<FetchCore>("fetchCore") {
-    tag = lock.getProperty("tag")
+    commit = lock.getProperty("commit")
     sha256 = lock.getProperty("sha256")
     out = layout.buildDirectory.dir("core")
 }
@@ -142,7 +146,10 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.webkit)
+    implementation(libs.browser)
     implementation(libs.annotation)
     implementation(libs.jna) { artifact { type = "aar" } }
     testImplementation(libs.junit)
+    // Android's own JSON classes are empty shells in unit tests.
+    testImplementation(libs.json)
 }

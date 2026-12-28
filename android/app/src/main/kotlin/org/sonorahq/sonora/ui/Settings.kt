@@ -54,6 +54,7 @@ import org.sonorahq.sonora.core.Sonora
 import org.sonorahq.sonora.core.StreamAsk
 import org.sonorahq.sonora.core.StreamLevel
 import org.sonorahq.sonora.core.StreamNetwork
+import org.sonorahq.sonora.files.PhoneFiles
 import org.sonorahq.sonora.model.Core
 
 /** The settings as the core has them, read again after every change made through [change]. */
@@ -118,26 +119,29 @@ fun SettingsPage(slug: String?) = Column(Modifier.fillMaxSize()) {
 private fun AccountRows(slug: String?) {
     val navigator = LocalNavigator.current
     val accounts by Core.accounts.collectAsStateWithLifecycle()
+    val phone by PhoneFiles.slug.collectAsStateWithLifecycle()
     Heading(stringResource(R.string.accounts))
     for (account in accounts) {
         var menu by remember { mutableStateOf(false) }
+        val files = account.slug == phone
         ItemRow(
-            account.service,
+            if (files) stringResource(R.string.this_phone) else account.service,
             when {
                 account.opening -> stringResource(R.string.connecting)
                 account.away -> stringResource(R.string.account_away)
                 !account.authenticated -> stringResource(R.string.guest)
+                files -> stringResource(R.string.phone_files)
                 else -> account.name
             },
             active = account.slug == slug,
-            lead = { Glyph(serviceIcon(account.kind), null, size = 26.dp, tint = if (account.kind == "subsonic") androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurface) },
+            lead = { Glyph(if (files) R.drawable.ic_folder else serviceIcon(account.kind), null, size = 26.dp, tint = if (account.kind == "subsonic" && !files) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurface) },
             onClick = { Core.show(account.slug) },
         ) {
             if (account.slug == slug) Glyph(R.drawable.ic_check, stringResource(R.string.shown_account), size = 18.dp)
             Box {
                 GlyphButton(R.drawable.ic_ellipsis, R.string.more) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(stringResource(R.string.sign_out)) }, {
+                    DropdownMenuItem({ Text(stringResource(if (files) R.string.remove else R.string.sign_out)) }, {
                         menu = false
                         Core.signOut(account.slug)
                     }, leadingIcon = { Glyph(R.drawable.ic_log_out, null, size = 18.dp) })

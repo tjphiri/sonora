@@ -1,4 +1,5 @@
-# The build of sonora-core the app links, from the releases of sonorahq/sonora-core.
-# It has to be the revision the root Cargo.toml pins, so phone and desktop follow the same rules.
-tag=mobile-v2
-sha256=df35b40c5ed9bb0068dfb22f809224573521237ceb65b7a38e9f3f4c6e2d950f
+# The build of sonora-core the app links, from the package ghcr.io/sonorahq/sonora-core.
+# Take the newest published commit that is not past the one the root Cargo.toml pins, so phone and
+# desktop follow the same rules. sha256 is that of its android.tar.gz.
+commit=b74999ce6a50d41a3c1f3da205070e06cb06fa20
+sha256=fec16871e3d42ccc6ee52f8699e58db0b27fc5ca70366eaa4062b25a76970524

@@ -76,6 +76,7 @@ import org.sonorahq.sonora.core.SortField
 import org.sonorahq.sonora.core.Sorting
 import org.sonorahq.sonora.core.Sonora
 import org.sonorahq.sonora.core.Track
+import org.sonorahq.sonora.files.PhoneFiles
 import org.sonorahq.sonora.model.Core
 
 /** The button with the account on show, which leads to the settings. */
@@ -233,7 +234,8 @@ fun LibraryPage(slug: String?) = Column(Modifier.fillMaxSize()) {
     var part by rememberSaveable { mutableStateOf(Part.Playlists) }
     val sortings = LocalEntry.current.remember("sortings") { mutableStateOf(mapOf<Part, Sorting>()) }
     val sorting = sortings.value[part]
-    val parts = Part.entries.filter { it != Part.Downloads || account?.downloads == true }
+    val phone by PhoneFiles.slug.collectAsStateWithLifecycle()
+    val parts = Part.entries.filter { it != Part.Downloads || account?.downloads == true && slug != phone }
 
     // Every tab keeps its own list, so going back and forth between them shows it at once.
     val list = loaded<Listing>(part to sorting) { emit ->
@@ -421,7 +423,8 @@ private fun Header(
 @Composable
 private fun DownloadButton(provider: String, kind: CollectionKind, id: String) {
     val sonora = Core.sonora ?: return
-    if (!sonora.offersDownloads(provider)) return
+    val phone by PhoneFiles.slug.collectAsStateWithLifecycle()
+    if (!sonora.offersDownloads(provider) || provider == phone) return
     val changes by Core.downloadChanges.collectAsStateWithLifecycle()
     val state = remember(changes) { sonora.collectionDownload(provider, kind, id) }
     when (state?.state) {

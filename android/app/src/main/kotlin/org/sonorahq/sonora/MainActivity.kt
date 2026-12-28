@@ -40,6 +40,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.sonorahq.sonora.core.CoreException
 import org.sonorahq.sonora.core.LinkAnswer
 import org.sonorahq.sonora.core.PlayerNotice
@@ -151,7 +153,7 @@ private fun Shell(navigator: Navigator) {
             navigator.link = null
             Core.act {
                 when (val answer = openLink(link)) {
-                    is LinkAnswer.Item -> navigator.open(answer.item)
+                    is LinkAnswer.Item -> withContext(Dispatchers.Main) { navigator.open(answer.item) }
                     is LinkAnswer.SignIn -> Core.say(Message.Text(R.string.link_needs, answer.service))
                     LinkAnswer.Nowhere -> Core.say(Message.Text(R.string.link_nowhere))
                     LinkAnswer.Bare -> Unit

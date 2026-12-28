@@ -437,7 +437,7 @@ private fun LyricsLines(lyrics: Lyrics) = BoxWithConstraints(Modifier.fillMaxSiz
                     text, Modifier.fillMaxWidth(), color = if (lit) on else dim, fontSize = size, lineHeight = size * 1.25f,
                     fontWeight = FontWeight.Bold, textAlign = align,
                 )
-                if (prefer?.romanized == true) line.romanized?.let { Text(it, Modifier.fillMaxWidth(), if (lit) on else dim, textAlign = align) }
+                if (prefer?.romanized == true) line.under?.let { Text(it.text, Modifier.fillMaxWidth(), if (lit) on else dim, textAlign = align) }
                 for (voice in line.backing) Text(voice.text, Modifier.fillMaxWidth(), if (lit) on.copy(alpha = 0.7f) else dim, textAlign = align)
             }
         }

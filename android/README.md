@@ -24,16 +24,16 @@ Android 11 or later runs it through its ARM translation.
 ## What works and what is missing
 
 The app has home, search, library, playlists, queue, radio, synced lyrics, downloads, equalizer,
-sleep timer, lock screen and headset controls.
+sleep timer, lock screen and headset controls. It plays streaming services, music servers and the
+music files on the phone.
 
-Tried out so far: YouTube Music as a guest, and a Subsonic server. Sign-ins for YouTube Music
-accounts, Spotify, Tidal, Deezer, SoundCloud, Jellyfin and Plex are built on the same core but
-have not been tried with a real account.
+Tried out so far: YouTube Music, a Subsonic server and files on the phone. Sign-ins for Spotify,
+Tidal, Deezer, SoundCloud, Jellyfin and Plex are built on the same core but have not been tried with
+a real account.
 
 Not there yet:
 
 - Apple Music, which plays only through a player of Apple's
-- files on the phone, which the published core has no provider for
 - Sonora Sessions, scrobbling, new releases and playing on other devices, which the core offers
 - translations, since the texts are English only
 
@@ -43,14 +43,26 @@ Not there yet:
 app/src/main/kotlin/org/sonorahq/sonora/
   model/      the core, and its state as flows. NativeHost is named by the core's library
   playback/   the media service: notification, audio focus, wake locks
-  web/        sign-in pages, and the hidden page that mints YouTube's tokens
+  files/      the music on the phone, served to the core as a Subsonic server of its own
+  web/        sign-in pages, what keeps the app going behind the browser, and the hidden page that
+              mints YouTube's tokens
   ui/         theme, navigation and every screen
 scripts/icons.mjs   writes the desktop's SVG icons as vector drawables
 ```
 
+## Music on the phone
+
+The published core plays only what a service hands it and has no provider for files. So the app is
+that service: `files/` reads the songs Android has indexed and answers the core over the OpenSubsonic
+protocol on `127.0.0.1`. Nothing outside the phone reaches it, and every request has to be signed
+with a password made on the phone. Hearts, playlists and plays are kept in `files.json`, and no file
+is ever changed. Lyrics inside a file are not read, they are looked up online like any others.
+
 ## Moving to a newer core
 
-Put the tag and the SHA-256 of `android.tar.gz` from the
-[releases](https://github.com/sonorahq/sonora-core/releases) into `core.lock`. Pick the tag that
-matches the `sonora-core` revision in the root `Cargo.toml`. To try a core of your own, set
+sonora-core publishes its builds as the package
+[ghcr.io/sonorahq/sonora-core](https://github.com/sonorahq/sonora-core/pkgs/container/sonora-core),
+each under the commit it was built from. Not every commit has one. Put the newest that is not past
+the `sonora-core` revision in the root `Cargo.toml` into `core.lock`, with the SHA-256 of its
+`android.tar.gz`, which the package's manifest lists as the digest of that file. To try a core of your own, set
 `SONORA_CORE` to the folder its `scripts/mobile android` wrote.

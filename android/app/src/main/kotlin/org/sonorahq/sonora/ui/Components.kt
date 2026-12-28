@@ -258,6 +258,7 @@ fun shown(item: Item): Shown = when (item) {
     is Item.Artist -> Shown(item.artist.name, null, item.artist.cover, R.drawable.ic_user_round)
     is Item.Genre -> Shown(item.genre.name, null, item.genre.cover, R.drawable.ic_music)
     is Item.Station -> Shown(item.station.name, null, item.station.cover, R.drawable.ic_radio)
+    is Item.Account -> Shown(item.account.name, null, item.account.cover, R.drawable.ic_user_round)
 }
 
 fun LazyListScope.shelf(@StringRes title: Int, items: List<Item>) = shelf(items) { Heading(stringResource(title)) }
@@ -336,7 +337,8 @@ fun describe(error: Throwable): String = stringResource(
         is CoreException.Busy -> R.string.error_busy
         is CoreException.Blocked -> R.string.error_blocked
         is CoreException.SignIn -> describe(error.problem)
-        else -> R.string.error_failed
+        // Now and then an earlier sign-in keeps the port the browser is sent back to until the app ends.
+        else -> if ("Address already in use" in error.message.orEmpty()) R.string.sign_in_restart else R.string.error_failed
     },
 )
 

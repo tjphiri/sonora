@@ -21,7 +21,7 @@
     <string name="off">Off</string>
     <string name="nothing_here">There is nothing here.</string>
 
-    <string name="welcome">Add a streaming service or your own music server to start listening.</string>
+    <string name="welcome">Add a streaming service, your own music server or the music on this phone to start listening.</string>
     <string name="home_empty">Your service has nothing to suggest yet. Play something and come back.</string>
     <string name="quick_picks">Quick picks</string>
     <string name="search_hint">Songs, albums, artists or a link</string>
@@ -141,6 +141,12 @@
     <string name="services_hint">Streaming services need a plan that lets you play their songs, just as in their own apps.</string>
     <string name="signed_in">Signed in</string>
     <string name="own_server">Your own server</string>
+    <string name="this_phone">This phone</string>
+    <string name="phone_files">Music files stored on this phone</string>
+    <string name="phone_files_added">Added</string>
+    <string name="phone_files_denied">Sonora needs permission to read the music on this phone.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="various_artists">Various artists</string>
     <string name="as_guest">As a guest</string>
     <string name="guest">Guest</string>
     <string name="connecting">Connecting…</string>
@@ -168,6 +174,7 @@
     <string name="sign_in_password">The username or password is wrong.</string>
     <string name="sign_in_cancelled">The sign-in was cancelled.</string>
     <string name="sign_in_refused">The service refused the sign-in.</string>
+    <string name="sign_in_restart">An earlier sign-in is still in the way. Close Sonora completely, open it again and retry.</string>
 
     <string name="quality_wifi">Quality on Wi-Fi</string>
     <string name="quality_mobile">Quality on mobile data</string>

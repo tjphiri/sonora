@@ -57,7 +57,7 @@ class RulesTest {
 
     @Test
     fun `the sung line is the last that began`() {
-        val lines = listOf(1_000, 2_000, 2_000, 5_000).map { LyricsLine(it.toULong(), null, "", null, emptyList(), emptyList(), false) }
+        val lines = listOf(1_000, 2_000, 2_000, 5_000).map { LyricsLine(it.toULong(), null, "", emptyList(), null, emptyList(), false) }
         assertEquals(-1, sung(lines, 999))
         assertEquals(0, sung(lines, 1_000))
         assertEquals(2, sung(lines, 4_999))

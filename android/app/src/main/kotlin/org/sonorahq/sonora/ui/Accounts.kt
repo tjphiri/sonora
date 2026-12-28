@@ -4,6 +4,12 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsClient
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,12 +44,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.sonorahq.sonora.MainActivity
 import org.sonorahq.sonora.R
+import org.sonorahq.sonora.core.Account
 import org.sonorahq.sonora.core.CoreException
 import org.sonorahq.sonora.core.Service
 import org.sonorahq.sonora.core.SignInMethod
@@ -50,7 +62,9 @@ import org.sonorahq.sonora.core.SignInProblem
 import org.sonorahq.sonora.core.SignInPrompt
 import org.sonorahq.sonora.core.SignInPrompts
 import org.sonorahq.sonora.core.SignInRequest
+import org.sonorahq.sonora.files.PhoneFiles
 import org.sonorahq.sonora.model.Core
+import org.sonorahq.sonora.web.SignInService
 import org.sonorahq.sonora.web.WebSignInPage
 
 /**
@@ -83,17 +97,22 @@ private class SignIn(private val scope: CoroutineScope) : SignInPrompts {
         private set
     private var job: Job? = null
 
-    fun start(service: Service, request: SignInRequest, done: () -> Unit) {
+    fun start(service: Service, request: SignInRequest, done: (Account) -> Unit) = start(service, { request }, done)
+
+    /** Signs in with what [ask] answers, which may take a while and runs beside the screen. */
+    fun start(service: Service, ask: () -> SignInRequest, done: (Account) -> Unit) {
         job?.cancel()
         this.service = service
         prompt = null
         error = null
         running = true
-        job = scope.launch {
+        // The pages start over for the new account, which only the thread that draws them may do.
+        job = scope.launch(Dispatchers.Main) {
             try {
+                val request = withContext(Dispatchers.IO) { ask() }
                 val account = checkNotNull(Core.sonora).signIn(service.slug, request, this@SignIn)
+                done(account)
                 Core.welcome(account)
-                done()
             } catch (stopped: CancellationException) {
                 throw stopped
             } catch (failure: Exception) {
@@ -129,7 +148,7 @@ fun ServicesPage() {
     val accounts by Core.accounts.collectAsStateWithLifecycle()
     val services = remember(accounts) { Core.sonora?.services().orEmpty().filter { it.kind !in UNPLAYABLE } }
     var form by remember { mutableStateOf<Service?>(null) }
-    val done = { navigator.select(Tab.Home) }
+    val done = { _: Account -> navigator.select(Tab.Home) }
 
     val prompt = signIn.prompt
     val web = signIn.service?.web
@@ -144,8 +163,9 @@ fun ServicesPage() {
         Bar(stringResource(R.string.add_account))
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Muted(stringResource(R.string.services_hint), Modifier.padding(horizontal = Edge, vertical = 8.dp), lines = 6)
+            services.find { it.kind == "subsonic" }?.let { PhoneRow(it, signIn, done) }
             for (service in services) {
-                val account = accounts.find { it.kind == service.kind }
+                val account = accounts.find { it.kind == service.kind && it.slug != PhoneFiles.slug.value }
                 val taken = account != null && !service.several
                 ItemRow(
                     service.name,
@@ -205,7 +225,63 @@ fun ServicesPage() {
         SignInPrompt.Secret -> SecretForm(signIn)
         null -> Unit
     }
-    LaunchedEffect(prompt) { if (prompt is SignInPrompt.Url) context.browse(prompt.url) }
+    LaunchedEffect(prompt) { if (prompt is SignInPrompt.Url) context.visit(prompt.url) }
+    // However a sign-in in the browser ended, its page goes and the app is in front again.
+    val outside = prompt is SignInPrompt.Url || prompt is SignInPrompt.Window || prompt is SignInPrompt.Code
+    if (outside) DisposableEffect(Unit) {
+        SignInService.start(context)
+        onDispose {
+            SignInService.stop(context)
+            // Closing the app ends the sign-in too, and must not open it again.
+            val closed = (context as? ComponentActivity)?.lifecycle?.currentState == Lifecycle.State.DESTROYED
+            if (!closed) context.startActivity(
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }
+    }
+}
+
+/** Adds the songs on the phone, which takes the listener's leave to read them. */
+@Composable
+private fun PhoneRow(subsonic: Service, signIn: SignIn, done: (Account) -> Unit) {
+    val context = LocalContext.current
+    val slug by PhoneFiles.slug.collectAsStateWithLifecycle()
+    var denied by remember { mutableStateOf(false) }
+    val add = {
+        signIn.start(subsonic, PhoneFiles::connect) { account ->
+            PhoneFiles.connected(account)
+            done(account)
+        }
+    }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) add() else denied = true
+    }
+    ItemRow(
+        stringResource(R.string.this_phone),
+        stringResource(if (slug == null) R.string.phone_files else R.string.phone_files_added),
+        lead = { Glyph(R.drawable.ic_folder, null, size = 28.dp) },
+        enabled = !signIn.running,
+        onClick = {
+            when {
+                !PhoneFiles.allowed() -> ask.launch(PhoneFiles.permission)
+                slug == null -> add()
+                else -> Core.show(slug)
+            }
+        },
+    )
+    if (denied) AlertDialog(
+        { denied = false },
+        // Android asks twice at most, and after that only its settings can change the answer.
+        confirmButton = {
+            Button({
+                denied = false
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+            }) { Text(stringResource(R.string.open_settings)) }
+        },
+        dismissButton = { TextButton({ denied = false }) { Text(stringResource(R.string.cancel)) } },
+        title = { Text(stringResource(R.string.this_phone)) },
+        text = { Text(stringResource(R.string.phone_files_denied)) },
+    )
 }
 
 /** Waits for a sign-in in the browser. The core notices by itself when it went through. */
@@ -214,7 +290,7 @@ private fun Outside(url: String, code: String?, signIn: SignIn) {
     val context = LocalContext.current
     AlertDialog(
         {},
-        confirmButton = { Button({ context.browse(url) }) { Text(stringResource(R.string.open_browser)) } },
+        confirmButton = { Button({ context.visit(url) }) { Text(stringResource(R.string.open_browser)) } },
         dismissButton = { TextButton(signIn::cancel) { Text(stringResource(R.string.cancel)) } },
         title = { Text(stringResource(R.string.finish_in_browser)) },
         text = {
@@ -276,6 +352,21 @@ private fun ServerForm(service: Service, close: () -> Unit, send: (SignInRequest
 
 /** A server's address as typed, with https where no scheme was named. */
 internal fun address(typed: String): String = typed.trim().let { if ("://" in it) it else "https://$it" }
+
+/**
+ * Opens a page to sign in on in a tab of the browser that lies on top of the app. The app can take
+ * the listener back from there, which it could not from the browser itself.
+ */
+private fun Context.visit(url: String) {
+    val browser = CustomTabsClient.getPackageName(this, null) ?: return browse(url)
+    val tab = CustomTabsIntent.Builder().setShareState(CustomTabsIntent.SHARE_STATE_OFF).build()
+    tab.intent.setPackage(browser)
+    try {
+        tab.launchUrl(this, Uri.parse(url))
+    } catch (error: ActivityNotFoundException) {
+        browse(url)
+    }
+}
 
 fun Context.browse(url: String) {
     try {

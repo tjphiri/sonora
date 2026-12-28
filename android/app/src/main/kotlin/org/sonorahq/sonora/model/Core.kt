@@ -38,6 +38,7 @@ import org.sonorahq.sonora.core.Sonora
 import org.sonorahq.sonora.core.Status
 import org.sonorahq.sonora.core.Together
 import org.sonorahq.sonora.core.Track
+import org.sonorahq.sonora.files.PhoneFiles
 
 /** Where the song was at the moment [at] of the phone's clock since boot. */
 data class Position(val ms: Long = 0, val durationMs: Long = 0, val at: Long = SystemClock.elapsedRealtime())
@@ -131,6 +132,7 @@ object Core {
     }
 
     private fun open() {
+        PhoneFiles.open(app, settings) { PhoneFiles.slug.value?.let { if (it == _shown.value) openLibrary(it, refresh = true) } }
         NativeHost.attach(app, app.filesDir.path, app.cacheDir.path)
         val sonora = Sonora.start(app.cacheDir.resolve("sonora.log").path, app.filesDir.path, Ear)
         this.sonora = sonora
@@ -146,6 +148,7 @@ object Core {
 
         val accounts = sonora.accounts()
         _accounts.value = accounts
+        PhoneFiles.settle(accounts)
         val last = settings.getString(ACCOUNT, null)
         val slug = accounts.find { it.slug == last }?.slug ?: accounts.firstOrNull()?.slug
         sonora.showAccount(slug)
@@ -161,7 +164,11 @@ object Core {
 
     /** Asks for accounts that did not answer, as when the app comes to the front. */
     fun foreground() {
-        sonora?.checkAccounts()
+        val sonora = sonora ?: return
+        scope.launch(Dispatchers.IO) {
+            PhoneFiles.foreground()
+            sonora.checkAccounts()
+        }
     }
 
     fun account(slug: String?): Account? = _accounts.value.find { it.slug == slug }
@@ -186,6 +193,7 @@ object Core {
 
     fun signOut(slug: String) {
         sonora?.signOut(slug)
+        if (slug == PhoneFiles.slug.value) PhoneFiles.disconnect()
         refreshAccounts()
         if (slug == _shown.value) show(_accounts.value.firstOrNull()?.slug)
     }
