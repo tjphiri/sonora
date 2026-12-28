@@ -20,6 +20,13 @@ fun runs(tracks: List<Track>): List<List<Track>> {
     return runs
 }
 
+/**
+ * [tracks] without those of the accounts in [unpaid], which would stop a queue of several sources.
+ * The first stays whatever it is, since the listener picked it.
+ */
+fun payable(tracks: List<Track>, unpaid: Set<String>): List<Track> =
+    tracks.filterIndexed { index, track -> index == 0 || track.provider !in unpaid }
+
 private val accents = Regex("\\p{M}+")
 
 /** Text as lists of several sources are sorted by it: without case and accents. */

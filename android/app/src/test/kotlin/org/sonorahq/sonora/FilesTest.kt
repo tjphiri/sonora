@@ -14,6 +14,7 @@ import org.junit.rules.TemporaryFolder
 import org.sonorahq.sonora.files.Answers
 import org.sonorahq.sonora.files.Asked
 import org.sonorahq.sonora.files.Catalogue
+import org.sonorahq.sonora.files.Folders
 import org.sonorahq.sonora.files.Refusal
 import org.sonorahq.sonora.files.Shelf
 import org.sonorahq.sonora.files.Song
@@ -151,5 +152,40 @@ class FilesTest {
         assertFalse(signed(Asked(parameters(query)), "joe", "other"))
         assertFalse(signed(Asked(parameters(query)), "ann", "sesame"))
         assertFalse(signed(Asked(parameters("u=joe")), "joe", "sesame"))
+    }
+
+    private val spread = listOf(
+        Song(1, "a", null, null, 1, folder = "main/Music"), Song(2, "b", null, null, 1, folder = "main/Music/Rock"),
+        Song(3, "c", null, null, 1, folder = "main/Music/Rock/Live"), Song(4, "d", null, null, 1, folder = "main/Musicals"),
+        Song(5, "e", null, null, 1, folder = "main/Ringtones", music = false),
+    )
+    private fun Folders.used() = spread.filter(::takes).map { it.title }.joinToString("")
+
+    @Test
+    fun `all music is used at first, and a folder further in may differ from the one around it`() {
+        assertEquals("abcd", Folders().used())
+        val without = Folders().with("main/Music", false)
+        assertEquals("d", without.used())
+        assertEquals("cd", without.with("main/Music/Rock/Live", true).used())
+        assertEquals("abcd", without.with("main/Music/Rock/Live", true).with("main/Music", true).used())
+        assertEquals("abcde", Folders().with("main/Ringtones", true).used())
+    }
+
+    @Test
+    fun `without new folders nothing that is here changes, and what comes later stays out`() {
+        val fixed = Folders.read(Folders().with("main/Music/Rock", false).withFresh(false, spread).written())
+        assertEquals("ad", fixed.used())
+        val later = Song(6, "f", null, null, 1, folder = "main/Download")
+        assertFalse(fixed.takes(later))
+        assertTrue(fixed.withFresh(true, spread).takes(later))
+        assertTrue(Folders.read("{").takes(later))
+    }
+
+    @Test
+    fun `folders are listed one step at a time with what is used of them`() {
+        val folders = Folders().with("main/Music/Rock", false)
+        assertEquals(listOf("Music 1/3 true", "Musicals 1/1 false", "Ringtones 0/1 false"), folders.inside("main", spread).map { "${it.name} ${it.used}/${it.songs} ${it.opens}" })
+        assertEquals(listOf("main/Music/Rock"), folders.inside("main/Music", spread).map { it.path })
+        assertEquals(listOf("main"), folders.inside(null, spread).map { it.path })
     }
 }

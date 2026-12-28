@@ -223,7 +223,8 @@ fun playFrom(tracks: List<Track>, index: Int, origin: Origin?) {
 
 /** Plays songs in a random order, from whichever sources they are. */
 fun shuffled(tracks: List<Track>, origin: Origin) {
-    val playable = tracks.filter(Track::plays)
+    val whole = tracks.filter(Track::plays)
+    val playable = whole.filter { it.provider !in Core.unpaid.value }.ifEmpty { whole }
     val provider = playable.firstOrNull()?.provider ?: return
     if (playable.any { it.provider != provider }) Core.playMixed(playable.shuffled(), origin)
     else Core.playAll(provider, playable.map(Track::id), true, origin)

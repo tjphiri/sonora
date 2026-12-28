@@ -20,7 +20,8 @@ import org.sonorahq.sonora.core.SignInRequest
 abstract class OwnSource(private val key: String, private val port: Int, private val title: Int) {
     protected lateinit var context: Context
         private set
-    private lateinit var settings: SharedPreferences
+    protected lateinit var settings: SharedPreferences
+        private set
     private var server: Server? = null
     /** Called from a thread of its own once something came or went. */
     protected var changed: () -> Unit = {}

@@ -79,7 +79,8 @@ The published core plays only what a service hands it and has no provider for fi
 that service: `files/` reads the songs Android has indexed and answers the core over the OpenSubsonic
 protocol on `127.0.0.1`. Nothing outside the phone reaches it, and every request has to be signed
 with a password made on the phone. Hearts, playlists and plays are kept in `files.json`, and no file
-is ever changed. Lyrics inside a file are not read, they are looked up online like any others.
+is ever changed. All music Android knows of is used at first, and the settings choose among its folders
+(`files/Folders.kt`). A folder marked with `.nomedia` is hidden from every app and cannot be chosen. Lyrics inside a file are not read, they are looked up online like any others.
 
 ## Moving to a newer core
 

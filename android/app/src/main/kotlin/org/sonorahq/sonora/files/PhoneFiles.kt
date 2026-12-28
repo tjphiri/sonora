@@ -17,7 +17,11 @@ object PhoneFiles : OwnSource("files", 47_533, R.string.this_phone) {
     /** What the listener has to allow before the songs can be read. */
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
+    private const val FOLDERS = "files.folders"
+
     private var held: Catalogue? = null
+    /** Every audio file, those in folders that are not used too. */
+    private var scanned: List<Song>? = null
     private var allowed = false
 
     fun allowed(): Boolean = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -37,12 +41,30 @@ object PhoneFiles : OwnSource("files", 47_533, R.string.this_phone) {
     @Synchronized
     override fun reset() {
         held = null
+        scanned = null
     }
 
     @Synchronized
-    private fun catalogue(): Catalogue = held ?: run {
+    private fun catalogue(): Catalogue = held ?: Catalogue(files().filter(folders()::takes)).also { held = it }
+
+    /** Every audio file there is, whether its folder is used or not. Reads the index at first. */
+    @Synchronized
+    fun files(): List<Song> = scanned ?: run {
         allowed = allowed()
-        Catalogue(Media(context, ::catalogue).scan()).also { held = it }
+        Media(context, ::catalogue).scan().also { scanned = it }
+    }
+
+    /** Which folders the library is made of. */
+    @Synchronized
+    fun folders(): Folders = Folders.read(settings.getString(FOLDERS, null))
+
+    /** Chooses other folders. Hearts and playlists keep the songs of those left out. */
+    fun choose(change: (Folders) -> Folders) {
+        synchronized(this) {
+            settings.edit().putString(FOLDERS, change(folders()).written()).apply()
+            held = null
+        }
+        changed()
     }
 
     private fun rescan() {

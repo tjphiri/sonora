@@ -54,6 +54,7 @@ import org.sonorahq.sonora.ui.AlbumPage
 import org.sonorahq.sonora.ui.ArtistPage
 import org.sonorahq.sonora.ui.BrowsePageView
 import org.sonorahq.sonora.ui.Empty
+import org.sonorahq.sonora.ui.FoldersPage
 import org.sonorahq.sonora.ui.EqualizerPage
 import org.sonorahq.sonora.ui.FolderPage
 import org.sonorahq.sonora.ui.FullPlayer
@@ -216,6 +217,7 @@ private fun Page(screen: Screen) = when (screen) {
     is Screen.History -> HistoryPage(screen)
     Screen.Settings -> SettingsPage()
     Screen.Services -> ServicesPage()
+    is Screen.Folders -> FoldersPage(screen)
     Screen.Equalizer -> EqualizerPage()
     Screen.LyricsSettings -> LyricsSettingsPage()
     Screen.Licences -> LicencesPage()
@@ -244,6 +246,7 @@ private fun Messages(host: SnackbarHostState) {
 
 private fun Message.text(context: android.content.Context): String = when (this) {
     is Message.Text -> if (argument == null) context.getString(text) else context.getString(text, argument)
+    is Message.Unpaid -> context.getString(if (others) R.string.unpaid_others else R.string.unpaid, service)
     is Message.Lapsed -> context.getString(R.string.account_lapsed, service)
     is Message.Failure -> context.getString(
         when (error) {

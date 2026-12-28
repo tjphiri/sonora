@@ -457,7 +457,7 @@ fun LibraryPage() = Column(Modifier.fillMaxSize()) {
                 if (part != Part.Episodes) wide {
                     PlayButtons(
                         Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 8.dp),
-                        play = { playFrom(held.songs, held.songs.indexOfFirst(Track::plays), origin) },
+                        play = { playFrom(held.songs, first(held.songs), origin) },
                         shuffle = { shuffled(held.songs, origin) },
                     )
                 }
@@ -468,6 +468,10 @@ fun LibraryPage() = Column(Modifier.fillMaxSize()) {
         }
     }
 }
+
+/** Where a list starts by itself: at its first song that an account can play in full, if there is one. */
+private fun first(songs: List<Track>): Int =
+    songs.indexOfFirst { it.plays && it.provider !in Core.unpaid.value }.takeIf { it >= 0 } ?: songs.indexOfFirst(Track::plays)
 
 /** Changes of the library come in bursts, and one read after them is enough. */
 private const val SETTLE = 150L

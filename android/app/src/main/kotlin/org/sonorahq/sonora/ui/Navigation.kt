@@ -43,6 +43,8 @@ sealed interface Screen {
     /** What was played, on one account or on all of them. */
     data class History(override val provider: String?) : Screen
     data object Settings : Screen
+    /** The folders of the phone inside [path], or its storages. */
+    data class Folders(val path: String?, val name: String?) : Screen
     data object Services : Screen
     data object Equalizer : Screen
     data object LyricsSettings : Screen

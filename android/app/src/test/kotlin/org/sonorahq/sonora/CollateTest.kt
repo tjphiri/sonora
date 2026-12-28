@@ -7,6 +7,7 @@ import org.sonorahq.sonora.model.Kept
 import org.sonorahq.sonora.model.arranged
 import org.sonorahq.sonora.model.interleaved
 import org.sonorahq.sonora.model.of
+import org.sonorahq.sonora.model.payable
 import org.sonorahq.sonora.model.runs
 import org.sonorahq.sonora.model.sortable
 import org.sonorahq.sonora.model.timeline
@@ -26,6 +27,13 @@ class CollateTest {
         val tracks = listOf(track("a", "1"), track("a", "2"), track("b", "1"), track("a", "3"))
         assertEquals(listOf(2, 1, 1), runs(tracks).map { it.size })
         assertEquals(tracks, runs(tracks).flatten())
+    }
+
+    @Test
+    fun `a service without a plan stays out of a mixed queue, except for the song that was picked`() {
+        val tracks = listOf(track("a", "1"), track("b", "1"), track("a", "2"), track("b", "2"))
+        assertEquals(listOf("1", "1", "2"), payable(tracks, setOf("a")).map { it.id })
+        assertEquals(tracks, payable(tracks, emptySet()))
     }
 
     @Test

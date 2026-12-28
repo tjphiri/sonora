@@ -18,6 +18,10 @@ data class Song(
     val bytes: Long = 0,
     val type: String = "audio/mpeg",
     val added: Long = 0,
+    /** Where the file lies: the storage and the folders in it, as in `external_primary/Music/Homogenic`. */
+    val folder: String = "",
+    /** Whether Android takes it for music, and not for a ringtone or a recording. */
+    val music: Boolean = true,
 ) {
     val id get() = "so-$number"
     val albumId get() = "al-$albumNumber"

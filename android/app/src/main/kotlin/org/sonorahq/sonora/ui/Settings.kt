@@ -76,7 +76,7 @@ private fun dials(): Dials? {
 }
 
 @Composable
-private fun SwitchRow(title: Int, detail: Int?, on: Boolean, change: (Boolean) -> Unit) = Row(
+internal fun SwitchRow(title: Int, detail: Int?, on: Boolean, change: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = change).heightIn(min = 56.dp).padding(horizontal = Edge, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
@@ -141,6 +141,10 @@ private fun AccountRows() {
             Box {
                 GlyphButton(R.drawable.ic_ellipsis, R.string.more) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
+                    if (source.phone) DropdownMenuItem({ Text(stringResource(R.string.choose_folders)) }, {
+                        menu = false
+                        navigator.open(Screen.Folders(null, null))
+                    }, leadingIcon = { Glyph(R.drawable.ic_folder, null, size = 18.dp) })
                     DropdownMenuItem({ Text(stringResource(if (own) R.string.remove else R.string.sign_out)) }, {
                         menu = false
                         Core.signOut(account.slug)
@@ -150,6 +154,9 @@ private fun AccountRows() {
         }
     }
     LinkRow(stringResource(R.string.add_account)) { navigator.open(Screen.Services) }
+    if (LocalSources.current.values.any { it.phone }) LinkRow(
+        stringResource(R.string.phone_folders), stringResource(R.string.phone_folders_hint),
+    ) { navigator.open(Screen.Folders(null, null)) }
 }
 
 @Composable

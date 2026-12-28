@@ -55,6 +55,8 @@ sealed interface Message {
     data class Trouble(val problem: Problem) : Message
     data class Notice(val notice: PlayerNotice) : Message
     data class Lapsed(val service: String) : Message
+    /** The plan of an account at [service] plays no full songs. [others] go on without it. */
+    data class Unpaid(val service: String, val others: Boolean) : Message
     data class Failure(val error: Throwable) : Message
     data class Text(val text: Int, val argument: Any? = null) : Message
 }
@@ -125,6 +127,12 @@ object Core {
     private val _downloadChanges = MutableStateFlow(0)
     val downloadChanges: StateFlow<Int> = _downloadChanges.asStateFlow()
 
+    private val _unpaid = MutableStateFlow<Set<String>>(emptySet())
+    /** Accounts whose plan turned out to play no full songs since the app started. */
+    val unpaid: StateFlow<Set<String>> = _unpaid.asStateFlow()
+    /** How many songs the app itself is taking out of the queue, which nobody has to be told. */
+    private val dropping = AtomicInteger()
+
     private val _messages = MutableSharedFlow<Message>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val messages: SharedFlow<Message> = _messages.asSharedFlow()
 
@@ -193,6 +201,7 @@ object Core {
 
     /** Takes in an account that just signed in, which joins the others on the pages. */
     fun welcome(account: Account) {
+        _unpaid.update { it - account.slug }
         mix()
         refreshAccounts()
         narrow(null)
@@ -323,7 +332,7 @@ object Core {
      * account and takes the others in behind it, a stretch at a time.
      */
     fun playMixed(tracks: List<Track>, origin: Origin?) {
-        val runs = runs(tracks.take(LONGEST_MIX))
+        val runs = runs(payable(tracks, _unpaid.value).take(LONGEST_MIX))
         val first = runs.firstOrNull() ?: return
         val mine = mixes.incrementAndGet()
         tap {
@@ -394,6 +403,23 @@ object Core {
         })
     }
 
+    /**
+     * Goes on with the other sources when a service refuses to play for this account's plan. The
+     * core stops there, which is right for a queue of that service and wrong for a mixed one.
+     */
+    private fun refused(trouble: Problem.Unsubscribed) {
+        val sonora = sonora ?: return
+        val slug = _playback.value?.track?.provider ?: return say(Message.Trouble(trouble))
+        _unpaid.update { it + slug }
+        val (dropped, left) = _queue.value.upcoming.partition { it.track.provider == slug }
+        val next = left.firstOrNull { it.track.plays }
+        say(Message.Unpaid(account(slug)?.service ?: slug, others = next != null))
+        if (next == null) return
+        dropping.addAndGet(dropped.size)
+        for (song in dropped) sonora.removeQueued(song.uid)
+        tap { jump(next.uid) }
+    }
+
     /** Hears what the player says, from the core's own threads. */
     private object Ear : Listener {
         override fun playback(playback: Playback) = taps.reported(playback.tap) { take(playback) }
@@ -406,8 +432,15 @@ object Core {
             _queue.value = queue
         }
 
-        override fun problem(problem: Problem) = say(Message.Trouble(problem))
-        override fun notice(notice: PlayerNotice) = say(Message.Notice(notice))
+        override fun problem(problem: Problem) = when (problem) {
+            is Problem.Unsubscribed -> refused(problem)
+            else -> say(Message.Trouble(problem))
+        }
+
+        override fun notice(notice: PlayerNotice) {
+            val own = notice is PlayerNotice.QueueRemoved && dropping.getAndUpdate { (it - 1).coerceAtLeast(0) } > 0
+            if (own) sonora?.settleQueue((notice as PlayerNotice.QueueRemoved).undo) else say(Message.Notice(notice))
+        }
 
         // Listening together has no page yet, so there is no session to hear of.
         override fun session(together: Together) = Unit

@@ -16,16 +16,19 @@ import java.io.OutputStream
 
 /** Reads the songs on the phone, their audio and their pictures from the system's index of media. */
 class Media(private val context: Context, private val catalogue: () -> Catalogue) {
-    /** Every song, or none while the listener has not let the app read them. */
+    /** Every audio file, or none while the listener has not let the app read them. */
     fun scan(): List<Song> {
         val rich = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
         // Before Android 11 the index names no genre, and keeps the disc in the thousands of the track.
         val columns = listOf(
             Files._ID, AudioColumns.TITLE, AudioColumns.ARTIST, AudioColumns.ALBUM, AudioColumns.ALBUM_ID, AudioColumns.TRACK,
-            AudioColumns.YEAR, AudioColumns.DURATION, AudioColumns.SIZE, AudioColumns.MIME_TYPE, AudioColumns.DATE_ADDED,
-        ) + if (rich) listOf(AudioColumns.ALBUM_ARTIST, AudioColumns.GENRE, AudioColumns.DISC_NUMBER) else emptyList()
+            AudioColumns.YEAR, AudioColumns.DURATION, AudioColumns.SIZE, AudioColumns.MIME_TYPE, AudioColumns.DATE_ADDED, AudioColumns.IS_MUSIC,
+        ) + if (Build.VERSION.SDK_INT >= 29) listOf(AudioColumns.VOLUME_NAME, AudioColumns.RELATIVE_PATH) else {
+            @Suppress("DEPRECATION") // Nothing else names the folder before Android 10.
+            listOf(AudioColumns.DATA)
+        } + if (rich) listOf(AudioColumns.ALBUM_ARTIST, AudioColumns.GENRE, AudioColumns.DISC_NUMBER) else emptyList()
         val found = try {
-            context.contentResolver.query(Files.EXTERNAL_CONTENT_URI, columns.toTypedArray(), "${AudioColumns.IS_MUSIC} != 0", null, null)
+            context.contentResolver.query(Files.EXTERNAL_CONTENT_URI, columns.toTypedArray(), null, null, null)
         } catch (error: SecurityException) {
             null
         }
@@ -53,6 +56,9 @@ class Media(private val context: Context, private val catalogue: () -> Catalogue
                     bytes = number(AudioColumns.SIZE),
                     type = text(AudioColumns.MIME_TYPE) ?: "application/octet-stream",
                     added = number(AudioColumns.DATE_ADDED),
+                    folder = if (Build.VERSION.SDK_INT >= 29) listOfNotNull(text(AudioColumns.VOLUME_NAME), text(AudioColumns.RELATIVE_PATH)?.trim('/')?.ifEmpty { null }).joinToString("/")
+                    else folder(@Suppress("DEPRECATION") text(AudioColumns.DATA).orEmpty()),
+                    music = number(AudioColumns.IS_MUSIC) != 0L,
                 )
             }
         }.orEmpty()
@@ -118,6 +124,13 @@ class Media(private val context: Context, private val catalogue: () -> Catalogue
 
     private val Song.uri get() = ContentUris.withAppendedId(Files.EXTERNAL_CONTENT_URI, number)
 
+    /** The folder of a file from its path, with the storage named the way newer versions of Android do. */
+    private fun folder(path: String): String {
+        val inside = path.substringBeforeLast('/', "")
+        val own = android.os.Environment.getExternalStorageDirectory().path
+        return if (inside.startsWith(own)) PRIMARY + inside.removePrefix(own) else inside.removePrefix("/storage/")
+    }
+
     private companion object {
         const val UNKNOWN = "<unknown>"
         /** How many songs are opened in search of a picture. */
@@ -126,6 +139,9 @@ class Media(private val context: Context, private val catalogue: () -> Catalogue
 }
 
 private const val LARGEST = 1200
+
+/** What Android calls the storage built into the phone. */
+const val PRIMARY = "external_primary"
 
 /** A picture as a JPEG no longer than [edge] on either side, or nothing when it cannot be read. */
 internal fun shrunk(picture: ByteArray, edge: Int?): ByteArray? {

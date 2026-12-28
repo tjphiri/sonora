@@ -158,6 +158,16 @@
     <string name="this_phone">This phone</string>
     <string name="phone_files">Music files stored on this phone</string>
     <string name="phone_files_added">Added</string>
+    <string name="choose_folders">Choose folders</string>
+    <string name="phone_folders">Folders on this phone</string>
+    <string name="phone_folders_hint">Choose which ones your library uses</string>
+    <string name="phone_storage">Phone storage</string>
+    <string name="sd_card">SD card</string>
+    <string name="folder_used">%1$d of %2$s used</string>
+    <string name="folder_open">Open %1$s</string>
+    <string name="new_folders">Use new folders</string>
+    <string name="new_folders_hint">Music that turns up in a folder later is added by itself</string>
+    <string name="no_folders">There are no audio files on this phone.</string>
     <string name="phone_files_denied">Sonora needs permission to read the music on this phone.</string>
     <string name="open_settings">Open settings</string>
     <string name="various_artists">Various artists</string>
@@ -245,6 +255,8 @@
     <string name="error_busy">The service is busy. Wait a moment and try again.</string>
     <string name="error_blocked">The service refuses the network you are on.</string>
     <string name="error_failed">Something went wrong.</string>
+    <string name="unpaid">%1$s plays full songs in Sonora only with a paid plan.</string>
+    <string name="unpaid_others">%1$s plays full songs in Sonora only with a paid plan. Going on with your other sources.</string>
     <string name="problem_unavailable">This song is not available.</string>
     <string name="problem_timed_out">The song took too long to load.</string>
     <string name="problem_refused">The service refused to play this song.</string>
