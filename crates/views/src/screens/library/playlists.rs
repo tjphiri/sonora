@@ -14,11 +14,10 @@ use state::{
 use ui::rank::{ESSENTIAL, HANDY, NICE, SPARE};
 use ui::{Cell, ColumnSpec, Menu, Pin, PinKind, Sort, TableSource, Width};
 
+use crate::shared::account::account_page;
 use crate::shared::blend::{self, Joined, Reach};
 use crate::shared::cards::{folder_pin, holding};
-use crate::shared::cells::{
-    self, ArtworkCell, DATE, IndexCell, LinkCell, NUMBER, TRAILING, TextCell,
-};
+use crate::shared::cells::{ArtworkCell, DATE, IndexCell, LinkCell, NUMBER, TRAILING, TextCell};
 use crate::shared::format;
 use crate::shared::menus::{Item, ItemMenu};
 use crate::shared::pins::Pinned as _;
@@ -349,6 +348,7 @@ impl TableSource for PlaylistSource {
             key: "filter-owned",
             label: t!("filter-owned"),
             on: self.owned,
+            idle: false,
         }));
         // Offline mode already keeps the shelf to its downloads, so the filter would do nothing.
         let offered = self.downloaded || !Sonora::global(cx).downloads.read(cx).is_empty();
@@ -357,6 +357,7 @@ impl TableSource for PlaylistSource {
                 key: "filter-downloaded",
                 label: t!("filter-downloaded"),
                 on: self.downloaded,
+                idle: false,
             }));
         }
         axes.extend(self.reach.axes(self.playlists(cx).mixed()));
@@ -459,19 +460,14 @@ impl TableSource for PlaylistSource {
                 .text_color(theme.foreground)
                 .local(self.marks_local(cx) && Shelf::of(&playlist.id).local())
                 .into_any_element(),
-            PlaylistField::Owner => match playlist.owner_id.is_empty() {
-                true => TextCell::new(&cell, playlist.owner.clone())
-                    .text_color(muted)
-                    .into_any_element(),
-                false => LinkCell::new(
-                    &cell,
-                    "playlist-owner",
-                    playlist.owner.clone(),
-                    cells::account(playlist.owner_id.clone(), Shelf::of(&playlist.id), cx),
-                )
-                .text_color(muted)
-                .into_any_element(),
-            },
+            PlaylistField::Owner => LinkCell::new(
+                &cell,
+                "playlist-owner",
+                playlist.owner.clone(),
+                account_page(&playlist.owner_id, Shelf::of(&playlist.id), cx),
+            )
+            .text_color(muted)
+            .into_any_element(),
             PlaylistField::TrackCount => match playlist.track_count == 0 && !playlist.owned {
                 true => cell.frame().into_any_element(),
                 false => TextCell::new(&cell, format!("{}", playlist.track_count))

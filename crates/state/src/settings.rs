@@ -31,13 +31,14 @@ use archive::files::replace;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use gpui::WindowDecorations;
 use gpui::{
-    App, Bounds, Context, DisplayId, EventEmitter, Pixels, Size, Subscription, Task, Window,
+    App, Bounds, Context, DisplayId, EventEmitter, Hsla, Pixels, Size, Subscription, Task, Window,
     WindowBounds, point, px, size,
 };
 use logic::lyrics::sources::{
     LYRICS_SOURCES, RomanizationScripts, lyrics_priority, place_lyrics_provider,
 };
 use logic::queue::gap_target;
+use lyrics::romanize::{Reading, Scripts};
 use music::{Codec, Quality, Transcode, WritingSystem};
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use rusqlite::{OptionalExtension, params};
@@ -499,12 +500,16 @@ struct Updates {
 struct Appearance {
     theme: String,
     adaptive_theme: bool,
+    /// Whether the theme wears the system's accent colour in place of its own.
+    system_accent: bool,
     ambient: bool,
     ambient_motion: bool,
     icons: String,
     rounding: String,
     /// How tall table rows stand, by its id. See `RowSize`.
     row_size: String,
+    /// What the account button in the title bar shows, by its id. See `AccountIcon`.
+    account_icon: String,
     /// How wide pages stretch on a wide window, by its id. See `PageWidth`.
     page_width: String,
     font_size: f32,
@@ -587,6 +592,8 @@ struct PlayerBar {
     /// Whether the player bar's right clock counts down what is left of the track instead of
     /// showing its length.
     time_left: bool,
+    /// How the seek line and the volume slider draw, by its id. See `SeekBarStyle`.
+    seek_style: String,
 }
 
 /// The `[visualizer]` table: the visualizer.
@@ -705,6 +712,8 @@ struct Lyrics {
     /// Whether lyrics without timing scroll on their own over the length of the song.
     scroll_plain: bool,
     romanized: bool,
+    /// Whether the romanization is the main line, over the original text.
+    romanized_first: bool,
     panel_scale: f32,
     fullscreen_scale: f32,
     romanization: RomanizationScripts,
@@ -816,6 +825,44 @@ impl PlayerBarLayout {
     }
 }
 
+/// How the seek line of the playing song and the volume slider beside it draw, everywhere the
+/// song's progress shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SeekBarStyle {
+    /// A bar with round ends that swells under the pointer that holds it.
+    #[default]
+    Fluid,
+    /// A thin track with a round thumb on it.
+    Classic,
+}
+
+impl SeekBarStyle {
+    pub const ALL: [Self; 2] = [Self::Fluid, Self::Classic];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Fluid => "fluid",
+            Self::Classic => "classic",
+        }
+    }
+
+    /// The label's Fluent key, resolved by the view when it renders the style cards.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Fluid => "settings-seek-bar-style-fluid",
+            Self::Classic => "settings-seek-bar-style-classic",
+        }
+    }
+
+    /// Reads a saved style id, taking the default for missing or unknown choices.
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "classic" => Self::Classic,
+            _ => Self::Fluid,
+        }
+    }
+}
+
 /// When the player bar floats over the page as a rounded island rather than running along the
 /// window's foot. The island holds the chosen layout, and a window without room for it keeps
 /// the bar whatever the choice.
@@ -855,6 +902,48 @@ impl PlayerBarIsland {
             "wide" => Self::Wide,
             "fits" => Self::Fits,
             _ => Self::Off,
+        }
+    }
+}
+
+/// What the account button in the title bar shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AccountIcon {
+    /// The same person icon for every account.
+    #[default]
+    Default,
+    /// The logo of the provider in use, in the color of the icons beside it.
+    Provider,
+    /// The picture of the signed-in account.
+    Profile,
+}
+
+impl AccountIcon {
+    pub const ALL: [Self; 3] = [Self::Default, Self::Provider, Self::Profile];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Provider => "provider",
+            Self::Profile => "profile",
+        }
+    }
+
+    /// The segment's Fluent key, resolved by the view when it renders the choice.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Default => "settings-account-icon-default",
+            Self::Provider => "settings-account-icon-provider",
+            Self::Profile => "settings-account-icon-profile",
+        }
+    }
+
+    /// Reads a saved choice, taking the default for missing or unknown ones.
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "provider" => Self::Provider,
+            "profile" => Self::Profile,
+            _ => Self::Default,
         }
     }
 }
@@ -969,11 +1058,13 @@ impl Default for Appearance {
         Self {
             theme: "dark".to_owned(),
             adaptive_theme: false,
+            system_accent: false,
             ambient: true,
             ambient_motion: true,
             icons: icons::BASE.to_owned(),
             rounding: Rounding::Rounded.id().to_owned(),
             row_size: RowSize::default().id().to_owned(),
+            account_icon: AccountIcon::default().id().to_owned(),
             page_width: PageWidth::default().id().to_owned(),
             font_size: DEFAULT_FONT_SIZE,
             interface_scale: 1.,
@@ -1030,6 +1121,7 @@ impl Default for PlayerBar {
             island_page: true,
             transparent: true,
             time_left: false,
+            seek_style: SeekBarStyle::default().id().to_owned(),
         }
     }
 }
@@ -1089,6 +1181,7 @@ impl Default for Lyrics {
             blur: true,
             scroll_plain: true,
             romanized: true,
+            romanized_first: false,
             panel_scale: DEFAULT_LYRICS_SCALE,
             fullscreen_scale: DEFAULT_LYRICS_SCALE,
             romanization: RomanizationScripts::default(),
@@ -1400,6 +1493,8 @@ pub struct AppSettings {
     themes: Vec<ThemeVariant>,
     /// The bundled themes and `themes`, grouped the way the Appearance page lists them.
     families: Vec<ThemeFamily>,
+    /// The accent colour the system last reported, `None` while it reports none.
+    system_accent_colour: Option<Hsla>,
     store: Arc<StateStore>,
     save: Option<Task<()>>,
     save_state: Option<Task<()>>,
@@ -1538,6 +1633,7 @@ impl AppSettings {
             save_profiles: None,
             themes,
             families,
+            system_accent_colour: None,
             store: Arc::new(store),
             save: None,
             save_state: None,
@@ -1834,6 +1930,22 @@ impl AppSettings {
         self.values.lyrics.romanized
     }
 
+    pub fn romanized_first(&self) -> bool {
+        self.values.lyrics.romanized_first
+    }
+
+    /// How the listener reads lyrics: the writing systems shown romanized, none while romanization
+    /// is off, and which of the two texts is the main line.
+    pub fn lyrics_reading(&self) -> Reading {
+        Reading {
+            scripts: match self.romanized_lyrics() {
+                true => self.romanization_scripts().scripts(),
+                false => Scripts::NONE,
+            },
+            romanized_first: self.romanized_first(),
+        }
+    }
+
     pub fn panel_lyrics_scale(&self) -> f32 {
         self.values
             .lyrics
@@ -2052,6 +2164,11 @@ impl AppSettings {
         self.values.appearance.adaptive_theme
     }
 
+    /// Whether the theme wears the system's accent colour in place of its own.
+    pub fn system_accent(&self) -> bool {
+        self.values.appearance.system_accent
+    }
+
     /// The arrangement of the workspace's playback controls. Unknown saved ids use Classic, and
     /// so does Compact while the bar may float as an island, which is as low in every layout.
     /// Compact stays saved and comes back once the island is off.
@@ -2089,6 +2206,11 @@ impl AppSettings {
     /// Whether the player bar shows the time left in the track where it would show its length.
     pub fn player_bar_time_left(&self) -> bool {
         self.values.player_bar.time_left
+    }
+
+    /// How the seek line and the volume slider draw. Unknown saved ids use the default.
+    pub fn seek_bar_style(&self) -> SeekBarStyle {
+        SeekBarStyle::from_id(&self.values.player_bar.seek_style)
     }
 
     /// Whether fullscreen paints the ambient background sampled from the cover.
@@ -2143,6 +2265,11 @@ impl AppSettings {
     /// How tall table rows stand. An unknown saved id reads as standard.
     pub fn row_size(&self) -> RowSize {
         RowSize::from_id(&self.values.appearance.row_size)
+    }
+
+    /// What the account button in the title bar shows. Unknown saved ids use the default.
+    pub fn account_icon(&self) -> AccountIcon {
+        AccountIcon::from_id(&self.values.appearance.account_icon)
     }
 
     /// How wide pages stretch on a wide window. An unknown saved id reads as centred.
@@ -2205,6 +2332,7 @@ impl AppSettings {
             blur_window: self.blur_window(),
             tint: None,
             tint_secondary: None,
+            accent: self.system_accent_colour.filter(|_| self.system_accent()),
         }
     }
 
@@ -2622,6 +2750,11 @@ impl AppSettings {
 
     pub fn set_romanized_lyrics(&mut self, romanized: bool, cx: &mut Context<Self>) {
         self.values.lyrics.romanized = romanized;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_romanized_first(&mut self, first: bool, cx: &mut Context<Self>) {
+        self.values.lyrics.romanized_first = first;
         self.schedule_save(cx);
     }
 
@@ -3141,6 +3274,19 @@ impl AppSettings {
         self.schedule_save(cx);
     }
 
+    pub fn set_system_accent(&mut self, follow: bool, cx: &mut Context<Self>) {
+        self.values.appearance.system_accent = follow;
+        self.schedule_save(cx);
+    }
+
+    /// Keeps the accent colour the system reports, which nothing saves.
+    pub(crate) fn report_accent(&mut self, accent: Option<Hsla>, cx: &mut Context<Self>) {
+        if self.system_accent_colour != accent {
+            self.system_accent_colour = accent;
+            cx.notify();
+        }
+    }
+
     pub fn set_ambient(&mut self, ambient: bool, cx: &mut Context<Self>) {
         self.values.appearance.ambient = ambient;
         self.schedule_save(cx);
@@ -3171,6 +3317,11 @@ impl AppSettings {
 
     pub fn set_player_bar_time_left(&mut self, time_left: bool, cx: &mut Context<Self>) {
         self.values.player_bar.time_left = time_left;
+        self.schedule_save(cx);
+    }
+
+    pub fn set_seek_bar_style(&mut self, style: SeekBarStyle, cx: &mut Context<Self>) {
+        self.values.player_bar.seek_style = style.id().to_owned();
         self.schedule_save(cx);
     }
 
@@ -3224,6 +3375,11 @@ impl AppSettings {
 
     pub fn set_row_size(&mut self, rows: RowSize, cx: &mut Context<Self>) {
         self.values.appearance.row_size = rows.id().to_owned();
+        self.schedule_save(cx);
+    }
+
+    pub fn set_account_icon(&mut self, icon: AccountIcon, cx: &mut Context<Self>) {
+        self.values.appearance.account_icon = icon.id().to_owned();
         self.schedule_save(cx);
     }
 

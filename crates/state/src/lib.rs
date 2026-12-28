@@ -1,6 +1,8 @@
+mod accent;
 mod ahead;
 mod ai_filter;
 mod artist;
+mod artist_songs;
 mod autostart;
 mod challenge;
 mod comments;
@@ -27,6 +29,7 @@ mod network;
 mod on_air;
 mod outputs;
 mod panels;
+mod people;
 mod pins;
 mod playback;
 mod portraits;
@@ -34,6 +37,7 @@ mod potoken;
 mod profile;
 mod queue;
 mod radio_stations;
+mod recent;
 mod releases;
 mod remote;
 mod reposts;
@@ -41,6 +45,7 @@ mod requirements;
 mod scan;
 mod scrobble;
 mod search;
+mod seeking;
 mod session;
 mod settings;
 mod signal;
@@ -61,13 +66,14 @@ pub use ai_filter::AiFilter;
 pub use archive::equalizer::{DeviceRule, RuleDevice, Sound};
 pub use archive::stations::{Keeper, Listed};
 pub use artist::{ArtistDetail, ArtistDetailEvent};
+pub use artist_songs::ArtistSongs;
 pub use autostart::Autostart;
 pub use comments::{Comments, CommentsState};
 pub use contributors::{Contributor, Contributors};
 pub use control::Control;
 pub use cover::Cover;
 pub use detail::{Detail, DetailEvent};
-pub use devices::Devices;
+pub use devices::{Devices, member_account};
 pub use discord::song_page as discord_song_page;
 pub use downloads::{Active, Downloads, DownloadsChanged, Pending, Remaining, downloaded};
 pub use drm::{CdmState, Drm};
@@ -93,7 +99,7 @@ pub use logic::playback::{Sleep, VOLUME_STEP};
 pub use logic::releases::{
     NewRelease, ReleaseGroup, ReleaseKind, ReleasePeriod, groups as release_groups,
 };
-pub use logic::search::{AlbumHit, ArtistHit, Hit, Kind, PlaylistHit};
+pub use logic::search::{AlbumHit, ArtistHit, Hit, Kind, PlaylistHit, hit_name};
 pub use logic::session::Failure;
 pub use logic::signal::{Change, Equalizing, FLOAT_BITS, SignalPath};
 pub use lyrics::Lyrics;
@@ -101,15 +107,17 @@ pub use music::connect::{Elsewhere, Repeat, Shuffle};
 pub use network::{Network, Reconnected};
 pub use outputs::Outputs;
 pub use panels::{Item, Panels, Slot, Variant};
+pub use people::People;
 pub use pins::{PinSort, Pins, pinned_item, pinned_track, station_pin};
-pub use playback::{PinOrigin, Playback, PlaybackState, PositionTick, Unreachable};
+pub use playback::{PinOrigin, Playback, PlaybackState, PositionTick, ScrubTick, Unreachable};
 pub use portraits::Portraits;
-pub use profile::Profile;
+pub use profile::{Followed, Profile};
 pub use queue::{
     Queue, QueueKind, QueuePlacement, QueuePosition, QueueSections, QueueSlot, QueueView,
     RemoteQueuePick, Resume, Stub,
 };
 pub use radio_stations::RadioStations;
+pub use recent::Recent;
 pub use releases::{Releases, ReleasesState};
 pub use remote::{Remote, attach as attach_remote};
 pub use reposts::Reposts;
@@ -119,12 +127,14 @@ pub use rooms::wire::Member as RoomMember;
 pub use scan::Scan;
 pub use scrobble::{ScrobbleRow, ScrobbleState, Scrobbling};
 pub use search::{Picked, Search};
+pub use seeking::{Place, Scrub};
 pub use session::{ProviderInfo, Session, SessionEvent, SessionState, Source};
 pub use settings::{
-    AppSettings, ConnectName, DiscordBadge, DiscordDisplay, DiscordName, FilterValue,
+    AccountIcon, AppSettings, ConnectName, DiscordBadge, DiscordDisplay, DiscordName, FilterValue,
     FullscreenControlsAutohide, PageWidth, PlayerBarIsland, PlayerBarLayout, Reloaded, SYSTEM_FONT,
-    SideTab, ThemeFamily, ThemeOffer, ThemeVariant, VisualizerScreens, equalizer_profile_label,
-    mini_player_placement, remember_mini_player, remember_window, window_placement,
+    SeekBarStyle, SideTab, ThemeFamily, ThemeOffer, ThemeVariant, VisualizerScreens,
+    equalizer_profile_label, mini_player_placement, remember_mini_player, remember_window,
+    window_placement,
 };
 pub use signal::{Following, Signal};
 pub use soloist::{Soloist, SoloistProblem, SoloistState, SoloistStep, SoloistSwitched};
@@ -265,8 +275,8 @@ async fn trim_when_quiet(mut requests: tokio::sync::watch::Receiver<()>) {
 
 /// Returns free glibc heap pages to the kernel. Call it off the main thread, since it locks the
 /// heap while it walks it.
-pub(crate) fn trim_heap() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn trim_heap() {
     unsafe {
         libc::malloc_trim(0);
     }
@@ -371,6 +381,7 @@ pub fn init(
     let settings = cx.new(|cx| {
         let mut settings = AppSettings::load(database.clone());
         settings.watch_files(cx);
+        accent::watch(cx);
         settings.report_broken(cx);
         settings.save_state_on_quit(cx);
         settings

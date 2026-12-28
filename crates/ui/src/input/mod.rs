@@ -325,6 +325,8 @@ pub struct Input {
     blurred: bool,
     /// Whether the field draws no fill or border of its own, for one that is the whole surface
     /// it sits on.
+    /// How far the field has turned into glass, see [`Self::set_raised`].
+    raised: f32,
     bare: bool,
     clearable: bool,
     masked: bool,
@@ -369,6 +371,7 @@ impl Input {
             compact: false,
             tucked: false,
             blurred: false,
+            raised: 0.,
             bare: false,
             clearable: false,
             masked: false,
@@ -422,6 +425,15 @@ impl Input {
     pub fn blurred(mut self) -> Self {
         self.blurred = true;
         self
+    }
+
+    /// Turns a field that lies flat on a page into glass by `raised`, from 0 to 1, as content
+    /// comes to pass under it. It keeps its own fill all the while, so nothing jumps.
+    pub fn set_raised(&mut self, raised: f32, cx: &mut Context<Self>) {
+        if self.raised != raised {
+            self.raised = raised;
+            cx.notify();
+        }
     }
 
     /// Drops the field's fill and border and gives it a list row's height and a larger icon,
@@ -1089,7 +1101,15 @@ impl EntityInputHandler for Input {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let line = self.last_layout.as_ref()?;
+        // an empty field has no line of its own, and an input method opening its window there
+        // needs the caret all the same
+        let Some(line) = &self.last_layout else {
+            let caret = self.last_bounds.unwrap_or(bounds).left();
+            return Some(Bounds::from_corners(
+                point(caret, bounds.top()),
+                point(caret, bounds.bottom()),
+            ));
+        };
         let range = clamp_range(&self.content, &self.range_from_utf16(&range_utf16));
         let at = |offset: usize| match self.masked && !self.content.is_empty() {
             true => mask_map(&self.content)[offset],
@@ -1122,6 +1142,8 @@ impl EntityInputHandler for Input {
 
 #[cfg(test)]
 mod tests {
+    use gpui::TestAppContext;
+
     use super::*;
 
     const MULTI: &str = "héllo wörld";
@@ -1199,5 +1221,32 @@ mod tests {
         assert_eq!(offset_to_utf16("😀a", 99), 3);
         assert_eq!(offset_from_utf16("", 25), 0);
         assert_eq!(offset_to_utf16("", 25), 0);
+    }
+
+    /// Windows asks where the caret is as a composition opens, before any text is there, and
+    /// puts the candidate window in a corner of the screen without an answer.
+    #[gpui::test]
+    fn an_empty_field_knows_where_its_caret_is(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(crate::theme::Theme::dark()));
+        let (input, mut cx) = cx.add_window_view(|_, cx| Input::new("hint", cx));
+        cx.run_until_parked();
+
+        let painted = input.read_with(&cx, |input, _| input.last_bounds.unwrap());
+        let mut caret = || {
+            input.update_in(&mut cx, |input, window, cx| {
+                input.bounds_for_range(0..0, painted, window, cx).unwrap()
+            })
+        };
+        let empty = caret();
+        assert_eq!(empty.origin, painted.origin);
+        assert_eq!(empty.size.height, painted.size.height);
+
+        input.update_in(&mut cx, |input, window, cx| {
+            input.replace_and_mark_text_in_range(None, "ni", None, window, cx);
+            assert_eq!(
+                input.bounds_for_range(0..0, painted, window, cx),
+                Some(empty)
+            );
+        });
     }
 }

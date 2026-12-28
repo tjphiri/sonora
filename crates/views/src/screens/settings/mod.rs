@@ -20,8 +20,8 @@ use state::{
 use ui::FocusAfterFrame as _;
 use ui::{
     Activate, ActiveTheme as _, Card, Cascade, Deck, Dismiss, Dropdown, Input, Label, Lazy,
-    Popovers, Room, Scrollbar, ScrubberState, SelectNext, SelectPrevious, Spin, Submit, Unfold,
-    Vacancy, ease_out_quad, paced, snapped,
+    Popovers, Room, Scrollbar, ScrubberState, SelectNext, SelectPrevious, Smooth as _, Spin,
+    Submit, Unfold, Vacancy, ease_out_quad, paced, snapped,
 };
 
 use crate::chrome::{Chrome, OutputPicker};
@@ -93,6 +93,7 @@ enum Slot {
     Stations,
     Theme,
     Adaptive,
+    SystemAccent,
     CommunityThemes,
     Icons,
     Corners,
@@ -116,6 +117,7 @@ enum Slot {
     PlayerBarIslandPage,
     PlayerBarTransparent,
     PlayerBarTimeLeft,
+    SeekBarStyle,
     FullscreenControlsAutohide,
     OsFullscreen,
     Lyrics,
@@ -123,6 +125,7 @@ enum Slot {
     BlurLyrics,
     ScrollPlainLyrics,
     Romanized,
+    RomanizedFirst,
     PanelLyricsSize,
     FullscreenLyricsSize,
     LyricsSources,
@@ -175,6 +178,7 @@ enum Slot {
     LaunchAtLogin,
     Provider,
     Panels,
+    AccountIcon,
     RowSize,
     Language,
     Tray,
@@ -1047,6 +1051,10 @@ impl SettingsView {
             ),
             Slot::Provider => (t!("settings-provider"), t!("settings-provider-detail")),
             Slot::Panels => (t!("panels-customize"), t!("settings-panels-detail")),
+            Slot::AccountIcon => (
+                t!("settings-account-icon"),
+                t!("settings-account-icon-detail"),
+            ),
             Slot::RowSize => (t!("settings-row-size"), t!("settings-row-size-detail")),
             Slot::Language => (t!("settings-language"), t!("settings-language-detail")),
             Slot::Tray => (
@@ -1081,6 +1089,10 @@ impl SettingsView {
             Slot::SubsonicLibrary => (t!("settings-subsonic-library"), SharedString::default()),
             Slot::Theme => (t!("settings-theme"), t!("settings-theme-detail")),
             Slot::Adaptive => (t!("settings-adaptive"), t!("settings-adaptive-detail")),
+            Slot::SystemAccent => (
+                t!("settings-system-accent"),
+                t!("settings-system-accent-detail"),
+            ),
             Slot::CommunityThemes => (
                 t!("settings-theme-explore"),
                 t!("settings-theme-explore-detail"),
@@ -1116,6 +1128,10 @@ impl SettingsView {
             Slot::PlayerBarTimeLeft => (
                 t!("settings-player-bar-time-left"),
                 t!("settings-player-bar-time-left-detail"),
+            ),
+            Slot::SeekBarStyle => (
+                t!("settings-seek-bar-style"),
+                t!("settings-seek-bar-style-detail"),
             ),
             Slot::VisualizerScreens => (
                 t!("settings-visualizer-screens"),
@@ -1290,6 +1306,10 @@ impl SettingsView {
                 t!("settings-romanized-lyrics"),
                 t!("settings-romanized-lyrics-detail"),
             ),
+            Slot::RomanizedFirst => (
+                t!("settings-romanized-first"),
+                t!("settings-romanized-first-detail"),
+            ),
             Slot::LyricsForLocal => (
                 t!("settings-lyrics-for-local-files"),
                 t!("settings-lyrics-for-local-files-detail"),
@@ -1392,6 +1412,7 @@ impl SettingsView {
             Slot::LaunchAtLogin => self.launch_at_login_row(cx),
             Slot::Provider => self.provider_row(cx),
             Slot::Panels => self.panels_row(cx),
+            Slot::AccountIcon => self.account_icon_row(cx),
             Slot::RowSize => self.row_size_row(cx),
             Slot::Language => self.language_row(cx),
             Slot::Tray => self.tray_row(cx),
@@ -1407,10 +1428,11 @@ impl SettingsView {
             Slot::Stations => self.stations(cx),
             Slot::Theme | Slot::Icons | Slot::Corners => div().into_any_element(),
             Slot::Adaptive => self.adaptive_row(cx),
+            Slot::SystemAccent => self.system_accent_row(cx),
             Slot::CommunityThemes => self.community_themes_row(cx),
             Slot::Ambient => self.ambient_row(cx),
             Slot::Visualizer => self.visualizer_row(cx),
-            Slot::PlayerBarLayout => div().into_any_element(),
+            Slot::PlayerBarLayout | Slot::SeekBarStyle => div().into_any_element(),
             Slot::PlayerBarIsland => self.player_bar_island_row(cx),
             Slot::PlayerBarIslandPage => self.player_bar_island_page_row(cx),
             Slot::PlayerBarTransparent => self.player_bar_transparent_row(cx),
@@ -1466,6 +1488,7 @@ impl SettingsView {
             Slot::Lyrics => self.lyrics_row(cx),
             Slot::Karaoke => self.karaoke_lyrics_row(cx),
             Slot::Romanized => self.romanized_lyrics_row(cx),
+            Slot::RomanizedFirst => self.romanized_first_row(cx),
             Slot::LyricsForLocal => self.lyrics_for_local_files_row(cx),
             Slot::SpotifyConnect => self.spotify_connect_row(cx),
             Slot::SpotifyConnectName => self.spotify_connect_name_row(cx),
@@ -1501,6 +1524,7 @@ impl SettingsView {
             Slot::Icons => self.icon_cards(window, cx),
             Slot::Corners => self.corner_cards(window, cx),
             Slot::PlayerBarLayout => self.player_bar_cards(window, cx),
+            Slot::SeekBarStyle => self.seek_bar_cards(window, cx),
             Slot::StreamQuality => self.quality_cards(window, cx),
             slot => self.slot_element(slot, window, cx),
         }
@@ -1573,7 +1597,7 @@ impl SettingsView {
                     .absolute()
                     .inset_0()
                     .mx_neg_3()
-                    .rounded(theme.radius)
+                    .smooth(theme.radius)
                     .bg(theme.table_active.opacity(level)),
             )
             .child(element)
@@ -1874,7 +1898,7 @@ impl SettingsView {
             .aria_position_in_set(index + 1)
             .aria_size_of_set(count)
             .fallback(tab.icon())
-            .meta(place)
+            .meta(ui::ClippedText::new("meta", place))
             .press(cx.listener(move |this, _, window, cx| this.open_result(page, slot, window, cx)))
     }
 

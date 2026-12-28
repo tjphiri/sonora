@@ -9,6 +9,61 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Animated covers from Subsonic servers play on the player and headers.
+- Lyrics follow the seek bar while you drag it.
+- Pick Fluid or Classic for the seek and volume bars.
+- Create smart playlists, folders and imports from the New playlist button.
+- Long titles fade out and scroll instead of ending in dots.
+- Home has a row of stations and smart playlists.
+- Recents lists what you played in other apps on Deezer and Subsonic servers.
+- Songs you play on Deezer show in your Deezer history.
+- Album pages list the other versions of the album.
+- Account profiles with music, links and a follow button where the service has them.
+- See who follows an account and whom it follows.
+- Show your provider's logo or your profile picture on the account button.
+- Show all on an artist lists every song of theirs, newest release first.
+- Hide cover art in song lists from the column menu.
+- Themes can follow your system's accent color.
+
+### Changed
+
+- A new look with round buttons, smooth corners and larger covers.
+- Search shows the best match, then songs, artists, albums and playlists.
+- Genres have colored cards of their own.
+- Shelves have page dots, and quick picks scroll sideways.
+- Page headers blend into the page as you scroll.
+- Covers have a thin outline, so black and white ones stand out.
+- An artist's releases show each album once, in its plain version.
+- Singles from an album no longer crowd an artist's releases.
+- An artist's favorites open as a page you can sort and filter.
+- The German translation is complete again.
+
+### Fixed
+
+- Animations no longer jump by whole pixels on fast displays.
+- Player controls respond in Spotify Jams that Soloist plays.
+- Spotify recovers in seconds after your network drops, Jam links included.
+- Songs and covers no longer go missing as you scroll a page you just opened.
+- A broken or oversized cover, avatar or lyrics sheet no longer closes Sonora.
+- The page no longer jumps for a moment as Now playing opens.
+- Lyrics match the exact recording, so fewer songs show none or the wrong ones.
+- Local MP3 files no longer end early or restart when you seek.
+- The next song no longer sounds after you turn autoplay off.
+- Songs no longer restart or skip as a Spotify Jam ends.
+- Opening the mini player on Windows no longer closes Sonora.
+- Internet radio stations play even when your music server is unreachable.
+- Chinese and Japanese suggestions open beside the caret from the first letter.
+- Plex artists list their singles, EPs, live albums and compilations.
+- Lyrics are found for songs with a featured artist in the title.
+- Playlist songs no longer turn into queued songs when Soloist plays.
+- Apple Music songs keep playing after the connection drops.
+- Radio stations show Cyrillic song titles correctly.
+- Local songs without an album tag share one album per folder.
+
+## [0.55.2] - 2026-12-27
+
+### Added
+
 - Smart shuffle mixes recommended songs into playlists and your liked songs.
 - Edit a Jellyfin server's address or sign-in, and give it a name.
 - Windows media widgets can toggle shuffle and repeat.
@@ -21,6 +76,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Choose whether Discord's member list shows the status name, artist or title.
 - Equalizer profiles update live when edited outside Sonora.
 - Songs you play on Tidal show in Tidal's Recently played.
+- Romanized lyrics follow the song word by word.
+- Show romanized lyrics as the main line, above the original text.
+- Open your listening history from the Recently played heading on Home.
 
 ### Changed
 
@@ -28,9 +86,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The mini player's heart sits beside its close button.
 - Quick picks made from your library include albums and new songs.
 - Home opens with Recently played and New releases on every service.
+- The Korean translation is complete again.
 
 ### Fixed
 
+- What others share can no longer reach your local network or files.
+- What others share stays off your network behind a proxy and after restarts.
+- Importing a playlist on Windows no longer contacts network shares it names, unless your music is there.
 - Apple Music songs that stopped playing after an earlier play work again.
 - Clearing the queue stops its radio or station from refilling.
 - Output devices stay listed while Direct to hardware holds a DAC on Linux.
@@ -47,6 +109,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Symlinked themes load, so Home Manager can manage them.
 - Artist pages list albums and singles together, newest first.
 - Shutting down the computer no longer signs you out of Spotify.
+- Spotify covers in Recently played are sharp.
 
 ## [0.55.1] - 2026-12-20
 
@@ -3355,7 +3418,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Initial release: a native Spotify client with playback, an interactive queue, the saved library,
 search, album, playlist, artist and song pages, context menus and adaptive theming.
 
-[unreleased]: https://github.com/sonorahq/sonora/compare/v0.55.1...HEAD
+[unreleased]: https://github.com/sonorahq/sonora/compare/v0.55.2...HEAD
+[0.55.2]: https://github.com/sonorahq/sonora/compare/v0.55.1...v0.55.2
 [0.55.1]: https://github.com/sonorahq/sonora/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/sonorahq/sonora/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/sonorahq/sonora/compare/v0.53.0...v0.54.0
