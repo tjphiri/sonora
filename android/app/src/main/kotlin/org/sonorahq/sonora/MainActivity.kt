@@ -64,6 +64,7 @@ import org.sonorahq.sonora.ui.LibraryPage
 import org.sonorahq.sonora.ui.LicencesPage
 import org.sonorahq.sonora.ui.LocalEntry
 import org.sonorahq.sonora.ui.LocalNavigator
+import org.sonorahq.sonora.ui.LocalSources
 import org.sonorahq.sonora.ui.LyricsSettingsPage
 import org.sonorahq.sonora.ui.MiniPlayer
 import org.sonorahq.sonora.ui.Navigator
@@ -77,6 +78,7 @@ import org.sonorahq.sonora.ui.SonoraTheme
 import org.sonorahq.sonora.ui.Tab
 import org.sonorahq.sonora.ui.TrackMenu
 import org.sonorahq.sonora.ui.Waiting
+import org.sonorahq.sonora.ui.sources
 import org.sonorahq.sonora.web.Minter
 
 class MainActivity : ComponentActivity() {
@@ -134,18 +136,18 @@ private fun App(navigator: Navigator) {
     when {
         failed != null -> Empty(stringResource(R.string.core_failed), R.drawable.ic_circle_alert)
         !ready -> Waiting()
-        else -> CompositionLocalProvider(LocalNavigator provides navigator) { Shell(navigator) }
+        else -> CompositionLocalProvider(LocalNavigator provides navigator, LocalSources provides sources()) { Shell(navigator) }
     }
 }
 
 @Composable
 private fun Shell(navigator: Navigator) {
-    val shown by Core.shown.collectAsStateWithLifecycle()
+    val sources = LocalSources.current
     val playback by Core.playback.collectAsStateWithLifecycle()
     val pages = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
-    // Before the pages are drawn, so none reads from an account it was not opened for.
-    remember(shown) { shown.also(navigator::follow) }
+    // Before the pages are drawn, so none reads from an account that is gone.
+    remember(sources.keys) { sources.keys.also(navigator::follow) }
     Messages(snackbar)
 
     navigator.link?.let { link ->
@@ -183,7 +185,7 @@ private fun Shell(navigator: Navigator) {
             Box(Modifier.fillMaxSize().padding(inner)) {
                 val entry = navigator.current
                 pages.SaveableStateProvider(entry.key) {
-                    CompositionLocalProvider(LocalEntry provides entry) { Page(entry.screen, shown) }
+                    CompositionLocalProvider(LocalEntry provides entry) { Page(entry.screen) }
                 }
             }
         }
@@ -200,11 +202,11 @@ private fun Shell(navigator: Navigator) {
 }
 
 @Composable
-private fun Page(screen: Screen, shown: String?) = when (screen) {
+private fun Page(screen: Screen) = when (screen) {
     is Screen.Root -> when (screen.tab) {
-        Tab.Home -> HomePage(shown)
-        Tab.Search -> SearchPage(shown)
-        Tab.Library -> LibraryPage(shown)
+        Tab.Home -> HomePage()
+        Tab.Search -> SearchPage()
+        Tab.Library -> LibraryPage()
     }
     is Screen.Album -> AlbumPage(screen)
     is Screen.Artist -> ArtistPage(screen)
@@ -212,7 +214,7 @@ private fun Page(screen: Screen, shown: String?) = when (screen) {
     is Screen.Folder -> FolderPage(screen)
     is Screen.Browse -> BrowsePageView(screen)
     is Screen.History -> HistoryPage(screen)
-    Screen.Settings -> SettingsPage(shown)
+    Screen.Settings -> SettingsPage()
     Screen.Services -> ServicesPage()
     Screen.Equalizer -> EqualizerPage()
     Screen.LyricsSettings -> LyricsSettingsPage()

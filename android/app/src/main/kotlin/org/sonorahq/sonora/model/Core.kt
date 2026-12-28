@@ -7,7 +7,9 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,15 +24,19 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.sonorahq.sonora.core.Account
 import org.sonorahq.sonora.core.AccountWatcher
 import org.sonorahq.sonora.core.DownloadsListener
 import org.sonorahq.sonora.core.LibraryListener
 import org.sonorahq.sonora.core.Listener
+import org.sonorahq.sonora.core.Origin
 import org.sonorahq.sonora.core.Playback
 import org.sonorahq.sonora.core.PlayerNotice
 import org.sonorahq.sonora.core.Problem
 import org.sonorahq.sonora.core.Queue
+import org.sonorahq.sonora.core.QueuePlace
 import org.sonorahq.sonora.core.SavedKind
 import org.sonorahq.sonora.core.SessionNotice
 import org.sonorahq.sonora.core.SignInProblem
@@ -39,6 +45,7 @@ import org.sonorahq.sonora.core.Status
 import org.sonorahq.sonora.core.Together
 import org.sonorahq.sonora.core.Track
 import org.sonorahq.sonora.files.PhoneFiles
+import org.sonorahq.sonora.files.Podcasts
 
 /** Where the song was at the moment [at] of the phone's clock since boot. */
 data class Position(val ms: Long = 0, val durationMs: Long = 0, val at: Long = SystemClock.elapsedRealtime())
@@ -52,7 +59,7 @@ sealed interface Message {
     data class Text(val text: Int, val argument: Any? = null) : Message
 }
 
-/** What the account on show holds, for the hearts on songs and pages. */
+/** What an account holds, for the hearts on songs and pages. */
 data class Kept(
     val songs: Set<String> = emptySet(),
     val albums: Set<String> = emptySet(),
@@ -60,13 +67,19 @@ data class Kept(
     val artists: Set<String> = emptySet(),
 )
 
+/** What is kept in the account [slug]. Two services may give their songs the same id. */
+fun Map<String, Kept>.of(slug: String): Kept = this[slug] ?: Kept()
+
 /**
  * The one core of the app and its state as flows. The core decides everything about accounts,
  * the queue and playback. This only remembers what it last said.
  */
 object Core {
     private const val TAG = "Sonora"
-    private const val ACCOUNT = "account"
+    /** Sources the app itself serves to the core. */
+    private val OWN = listOf(PhoneFiles, Podcasts)
+    /** How many songs of a list from several sources go into the queue. */
+    private const val LONGEST_MIX = 200
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -88,9 +101,9 @@ object Core {
     private val _accounts = MutableStateFlow<List<Account>>(emptyList())
     val accounts: StateFlow<List<Account>> = _accounts.asStateFlow()
 
-    private val _shown = MutableStateFlow<String?>(null)
-    /** The slug of the account the pages show. */
-    val shown: StateFlow<String?> = _shown.asStateFlow()
+    private val _only = MutableStateFlow<String?>(null)
+    /** The slug of the one account the pages are narrowed down to, or nothing while they show all. */
+    val only: StateFlow<String?> = _only.asStateFlow()
 
     private val _playback = MutableStateFlow<Playback?>(null)
     val playback: StateFlow<Playback?> = _playback.asStateFlow()
@@ -101,8 +114,9 @@ object Core {
     private val _queue = MutableStateFlow(Queue(emptyList(), null, emptyList(), null))
     val queue: StateFlow<Queue> = _queue.asStateFlow()
 
-    private val _kept = MutableStateFlow(Kept())
-    val kept: StateFlow<Kept> = _kept.asStateFlow()
+    private val _kept = MutableStateFlow<Map<String, Kept>>(emptyMap())
+    /** What every account holds, by its slug. */
+    val kept: StateFlow<Map<String, Kept>> = _kept.asStateFlow()
 
     private val _libraryChanges = MutableStateFlow(0)
     /** Counts the changes of the library, so a page that shows it knows to ask again. */
@@ -116,7 +130,9 @@ object Core {
 
     private val starting = AtomicBoolean()
     private val taps = Taps()
-    private var opening: Job? = null
+    private val openings = ConcurrentHashMap<String, Job>()
+    private val mixing = Mutex()
+    private val mixes = AtomicInteger()
 
     fun start(app: Application) {
         if (!starting.compareAndSet(false, true)) return
@@ -132,7 +148,7 @@ object Core {
     }
 
     private fun open() {
-        PhoneFiles.open(app, settings) { PhoneFiles.slug.value?.let { if (it == _shown.value) openLibrary(it, refresh = true) } }
+        for (own in OWN) own.open(app, settings) { own.slug.value?.let { openLibrary(it, refresh = true) } }
         NativeHost.attach(app, app.filesDir.path, app.cacheDir.path)
         val sonora = Sonora.start(app.cacheDir.resolve("sonora.log").path, app.filesDir.path, Ear)
         this.sonora = sonora
@@ -148,17 +164,14 @@ object Core {
 
         val accounts = sonora.accounts()
         _accounts.value = accounts
-        PhoneFiles.settle(accounts)
-        val last = settings.getString(ACCOUNT, null)
-        val slug = accounts.find { it.slug == last }?.slug ?: accounts.firstOrNull()?.slug
-        sonora.showAccount(slug)
-        _shown.value = slug
+        for (own in OWN) own.settle(accounts)
+        mix()
         _ready.value = true
 
         for (account in sonora.keptAccounts()) scope.launch {
             attempt { sonora.restore(account.slug) }
             refreshAccounts()
-            if (account.slug == _shown.value) openLibrary(account.slug)
+            openLibrary(account.slug)
         }
     }
 
@@ -166,36 +179,52 @@ object Core {
     fun foreground() {
         val sonora = sonora ?: return
         scope.launch(Dispatchers.IO) {
-            PhoneFiles.foreground()
+            for (own in OWN) own.foreground()
             sonora.checkAccounts()
         }
     }
 
     fun account(slug: String?): Account? = _accounts.value.find { it.slug == slug }
 
-    fun show(slug: String?) {
-        if (slug == _shown.value) return
-        settings.edit().putString(ACCOUNT, slug).apply()
-        sonora?.showAccount(slug)
-        _kept.value = Kept()
-        _shown.value = slug
-        slug?.let(::openLibrary)
+    /** Shows only what [slug] holds, or everything again. */
+    fun narrow(slug: String?) {
+        _only.value = slug
     }
 
-    /** Takes in an account that just signed in, which the core shows from then on. */
+    /** Takes in an account that just signed in, which joins the others on the pages. */
     fun welcome(account: Account) {
+        mix()
         refreshAccounts()
-        settings.edit().putString(ACCOUNT, account.slug).apply()
-        _kept.value = Kept()
-        _shown.value = account.slug
+        narrow(null)
         openLibrary(account.slug)
+    }
+
+    /**
+     * Tells the core that no single account is on show. It takes a sign-in for a move from one
+     * account to another and would stop the music and empty the queue.
+     */
+    private fun mix() {
+        sonora?.showAccount(null)
     }
 
     fun signOut(slug: String) {
         sonora?.signOut(slug)
-        if (slug == PhoneFiles.slug.value) PhoneFiles.disconnect()
+        OWN.find { it.slug.value == slug }?.disconnect()
+        left(slug)
+    }
+
+    /** Lets go of an account that is no longer there. */
+    private fun left(slug: String) {
+        openings.remove(slug)?.cancel()
+        _kept.update { it - slug }
+        if (_only.value == slug) narrow(null)
         refreshAccounts()
-        if (slug == _shown.value) show(_accounts.value.firstOrNull()?.slug)
+    }
+
+    /** Reads the libraries of [slugs] again, and the feeds of podcasts among them. */
+    fun refresh(slugs: List<String>) {
+        for (slug in slugs) if (slug == Podcasts.slug.value) Podcasts.refresh(all = true)
+        for (slug in slugs) openLibrary(slug, refresh = true)
     }
 
     fun refreshAccounts() {
@@ -206,8 +235,8 @@ object Core {
     fun openLibrary(slug: String, refresh: Boolean = false) {
         val sonora = sonora ?: return
         if (account(slug)?.authenticated != true) return
-        opening?.cancel()
-        opening = scope.launch {
+        openings.remove(slug)?.cancel()
+        openings[slug] = scope.launch {
             launch { attempt { sonora.openLibrary(slug, refresh) } }
             for (fresh in listOf(false, true)) {
                 launch {
@@ -231,7 +260,7 @@ object Core {
     }
 
     private fun keep(slug: String, change: (Kept) -> Kept) {
-        if (slug == _shown.value) _kept.update(change)
+        if (account(slug) != null) _kept.update { it + (slug to change(it.of(slug))) }
     }
 
     /** Fills the heart at once and empties it again when the service refuses. */
@@ -270,11 +299,44 @@ object Core {
     }
 
     /** Runs a tap on the player and shows at once what the core says it will lead to. */
-    fun tap(action: Sonora.() -> Playback?) {
+    fun tap(action: suspend Sonora.() -> Playback?) {
         val sonora = sonora ?: return
         scope.launch {
             val playback = sonora.action() ?: return@launch
             taps.answered(playback.tap) { take(playback) }
+        }
+    }
+
+    /** Plays songs of one account. They are ones the core handed out. */
+    fun play(provider: String, ids: List<String>, index: Int, origin: Origin?) {
+        mixes.incrementAndGet()
+        tap { play(provider, ids, index.toUInt(), origin) }
+    }
+
+    fun playAll(provider: String, ids: List<String>, shuffled: Boolean, origin: Origin?) {
+        mixes.incrementAndGet()
+        tap { playAll(provider, ids, shuffled, origin) }
+    }
+
+    /**
+     * Plays songs of several accounts in the order they are in. The core starts a queue from one
+     * account and takes the others in behind it, a stretch at a time.
+     */
+    fun playMixed(tracks: List<Track>, origin: Origin?) {
+        val runs = runs(tracks.take(LONGEST_MIX))
+        val first = runs.firstOrNull() ?: return
+        val mine = mixes.incrementAndGet()
+        tap {
+            mixing.withLock {
+                if (mixes.get() != mine) return@withLock null
+                val playback = play(first.first().provider, first.map(Track::id), 0u, origin)
+                for (run in runs.drop(1)) {
+                    // Something else was started meanwhile, and its queue is none of this one's business.
+                    if (mixes.get() != mine) break
+                    queueTracks(run.first().provider, run.map(Track::id), QueuePlace.LAST)
+                }
+                playback
+            }
         }
     }
 
@@ -356,13 +418,12 @@ object Core {
     private object Watcher : AccountWatcher {
         override fun returned(slug: String) {
             refreshAccounts()
-            if (slug == _shown.value) openLibrary(slug)
+            openLibrary(slug)
         }
 
         override fun lapsed(slug: String, problem: SignInProblem) {
             val service = account(slug)?.service ?: slug
-            refreshAccounts()
-            if (slug == _shown.value) show(_accounts.value.firstOrNull()?.slug)
+            left(slug)
             say(Message.Lapsed(service))
         }
     }

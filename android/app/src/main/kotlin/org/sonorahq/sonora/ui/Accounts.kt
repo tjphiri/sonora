@@ -63,6 +63,7 @@ import org.sonorahq.sonora.core.SignInPrompt
 import org.sonorahq.sonora.core.SignInPrompts
 import org.sonorahq.sonora.core.SignInRequest
 import org.sonorahq.sonora.files.PhoneFiles
+import org.sonorahq.sonora.files.Podcasts
 import org.sonorahq.sonora.model.Core
 import org.sonorahq.sonora.web.SignInService
 import org.sonorahq.sonora.web.WebSignInPage
@@ -106,7 +107,7 @@ private class SignIn(private val scope: CoroutineScope) : SignInPrompts {
         prompt = null
         error = null
         running = true
-        // The pages start over for the new account, which only the thread that draws them may do.
+        // The pages change for the new account, which only the thread that draws them may do.
         job = scope.launch(Dispatchers.Main) {
             try {
                 val request = withContext(Dispatchers.IO) { ask() }
@@ -163,9 +164,12 @@ fun ServicesPage() {
         Bar(stringResource(R.string.add_account))
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Muted(stringResource(R.string.services_hint), Modifier.padding(horizontal = Edge, vertical = 8.dp), lines = 6)
-            services.find { it.kind == "subsonic" }?.let { PhoneRow(it, signIn, done) }
+            services.find { it.kind == "subsonic" }?.let {
+                PhoneRow(it, signIn, done)
+                PodcastRow(it, signIn, done)
+            }
             for (service in services) {
-                val account = accounts.find { it.kind == service.kind && it.slug != PhoneFiles.slug.value }
+                val account = accounts.find { it.kind == service.kind && it.slug != PhoneFiles.slug.value && it.slug != Podcasts.slug.value }
                 val taken = account != null && !service.several
                 ItemRow(
                     service.name,
@@ -241,9 +245,35 @@ fun ServicesPage() {
     }
 }
 
+/** Adds podcasts, which need no account. */
+@Composable
+private fun PodcastRow(subsonic: Service, signIn: SignIn, done: (Account) -> Unit) {
+    val navigator = LocalNavigator.current
+    val slug by Podcasts.slug.collectAsStateWithLifecycle()
+    ItemRow(
+        stringResource(R.string.podcasts),
+        stringResource(if (slug == null) R.string.podcasts_hint else R.string.phone_files_added),
+        lead = { Glyph(R.drawable.ic_mic_vocal, null, size = 28.dp) },
+        enabled = !signIn.running,
+        onClick = {
+            if (slug != null) navigator.show(slug) else signIn.start(subsonic, Podcasts::connect) { account ->
+                Podcasts.connected(account)
+                done(account)
+            }
+        },
+    )
+}
+
+/** Opens the library with only what [slug] holds. */
+private fun Navigator.show(slug: String?) {
+    Core.narrow(slug)
+    select(Tab.Library)
+}
+
 /** Adds the songs on the phone, which takes the listener's leave to read them. */
 @Composable
 private fun PhoneRow(subsonic: Service, signIn: SignIn, done: (Account) -> Unit) {
+    val navigator = LocalNavigator.current
     val context = LocalContext.current
     val slug by PhoneFiles.slug.collectAsStateWithLifecycle()
     var denied by remember { mutableStateOf(false) }
@@ -265,7 +295,7 @@ private fun PhoneRow(subsonic: Service, signIn: SignIn, done: (Account) -> Unit)
             when {
                 !PhoneFiles.allowed() -> ask.launch(PhoneFiles.permission)
                 slug == null -> add()
-                else -> Core.show(slug)
+                else -> navigator.show(slug)
             }
         },
     )

@@ -10,7 +10,9 @@ import android.os.ParcelFileDescriptor
 import android.provider.MediaStore.Audio.AudioColumns
 import android.provider.MediaStore.Audio.Media as Files
 import java.io.ByteArrayOutputStream
+import java.io.FileInputStream
 import java.io.IOException
+import java.io.OutputStream
 
 /** Reads the songs on the phone, their audio and their pictures from the system's index of media. */
 class Media(private val context: Context, private val catalogue: () -> Catalogue) {
@@ -56,8 +58,32 @@ class Media(private val context: Context, private val catalogue: () -> Catalogue
         }.orEmpty()
     }
 
+    /** Answers a request for the audio of a song, or for a part of it. */
+    fun send(request: Request, out: OutputStream) {
+        val (file, type) = open(request.asked["id"]) ?: throw Refusal(70, "the song is gone")
+        file.use {
+            val length = file.statSize
+            val span = span(request.range, length) ?: return out.head("416 Range Not Satisfiable", type, 0, "Content-Range: bytes */$length")
+            val size = span.last - span.first + 1
+            if (request.range == null) out.head("200 OK", type, size, "Accept-Ranges: bytes")
+            else out.head("206 Partial Content", type, size, "Accept-Ranges: bytes", "Content-Range: bytes ${span.first}-${span.last}/$length")
+            if (request.method == "HEAD") return
+            FileInputStream(file.fileDescriptor).use { from ->
+                from.channel.position(span.first)
+                val chunk = ByteArray(64 * 1024)
+                var left = size
+                while (left > 0) {
+                    val read = from.read(chunk, 0, minOf(left, chunk.size.toLong()).toInt())
+                    if (read < 0) return
+                    out.write(chunk, 0, read)
+                    left -= read
+                }
+            }
+        }
+    }
+
     /** The file of a song and what kind it is. The caller closes it. */
-    fun open(id: String?): Pair<ParcelFileDescriptor, String>? {
+    private fun open(id: String?): Pair<ParcelFileDescriptor, String>? {
         val song = catalogue().song(id) ?: return null
         return try {
             context.contentResolver.openFileDescriptor(song.uri, "r")?.to(song.type)
@@ -74,19 +100,7 @@ class Media(private val context: Context, private val catalogue: () -> Catalogue
         val songs = held.song(id)?.let(::listOf) ?: held.album(id)?.songs
             ?: held.artist(id)?.albums?.map { it.songs.first() }.orEmpty()
         val picture = songs.take(LOOKED_AT).firstNotNullOfOrNull(::embedded) ?: return null
-        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(picture, 0, picture.size, size)
-        val largest = maxOf(size.outWidth, size.outHeight)
-        val wanted = (edge ?: LARGEST).coerceIn(1, LARGEST)
-        if (largest <= 0) return null
-        // Halved while it is read, which keeps a huge scan out of memory, and brought to size after.
-        val read = BitmapFactory.Options().apply { inSampleSize = Integer.highestOneBit((largest / wanted).coerceAtLeast(1)) }
-        val bitmap = BitmapFactory.decodeByteArray(picture, 0, picture.size, read) ?: return null
-        val scale = minOf(1f, wanted.toFloat() / maxOf(bitmap.width, bitmap.height))
-        val scaled = Bitmap.createScaledBitmap(
-            bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true,
-        )
-        return ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+        return shrunk(picture, edge)
     }
 
     private fun embedded(song: Song): ByteArray? {
@@ -106,8 +120,26 @@ class Media(private val context: Context, private val catalogue: () -> Catalogue
 
     private companion object {
         const val UNKNOWN = "<unknown>"
-        const val LARGEST = 1200
         /** How many songs are opened in search of a picture. */
         const val LOOKED_AT = 4
     }
+}
+
+private const val LARGEST = 1200
+
+/** A picture as a JPEG no longer than [edge] on either side, or nothing when it cannot be read. */
+internal fun shrunk(picture: ByteArray, edge: Int?): ByteArray? {
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(picture, 0, picture.size, size)
+    val largest = maxOf(size.outWidth, size.outHeight)
+    val wanted = (edge ?: LARGEST).coerceIn(1, LARGEST)
+    if (largest <= 0) return null
+    // Halved while it is read, which keeps a huge scan out of memory, and brought to size after.
+    val read = BitmapFactory.Options().apply { inSampleSize = Integer.highestOneBit((largest / wanted).coerceAtLeast(1)) }
+    val bitmap = BitmapFactory.decodeByteArray(picture, 0, picture.size, read) ?: return null
+    val scale = minOf(1f, wanted.toFloat() / maxOf(bitmap.width, bitmap.height))
+    val scaled = Bitmap.createScaledBitmap(
+        bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true,
+    )
+    return ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
 }

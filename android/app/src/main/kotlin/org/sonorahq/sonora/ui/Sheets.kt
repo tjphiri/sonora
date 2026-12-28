@@ -43,9 +43,9 @@ import org.sonorahq.sonora.core.QueuePlace
 import org.sonorahq.sonora.core.Sieve
 import org.sonorahq.sonora.core.Sonora
 import org.sonorahq.sonora.core.Track
-import org.sonorahq.sonora.files.PhoneFiles
 import org.sonorahq.sonora.model.Core
 import org.sonorahq.sonora.model.Message
+import org.sonorahq.sonora.model.of
 
 @Composable
 private fun Choice(icon: Int, text: String, onClick: () -> Unit) = Row(
@@ -64,7 +64,7 @@ fun TrackMenu(track: Track, close: () -> Unit) {
     val context = LocalContext.current
     val sonora = Core.sonora ?: return
     val kept by Core.kept.collectAsStateWithLifecycle()
-    val phone by PhoneFiles.slug.collectAsStateWithLifecycle()
+    val source = LocalSources.current[track.provider]
     val abilities = remember(track) { sonora.abilities(track.provider) }
     val signedIn = Core.account(track.provider)?.authenticated == true
     fun act(work: () -> Unit) {
@@ -73,23 +73,23 @@ fun TrackMenu(track: Track, close: () -> Unit) {
     }
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            ItemRow(track.name, track.artists, lead = { Artwork(track.cover, Modifier.size(52.dp)) }, onClick = close)
+            ItemRow(track.name, listOf(published(track), track.artists).joined(), source = track.provider, lead = { Artwork(track.cover, Modifier.size(52.dp)) }, onClick = close)
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             if (track.playable && track.id.isNotEmpty()) {
                 Choice(R.drawable.ic_list_start, stringResource(R.string.play_next)) { act { queue(track, QueuePlace.NEXT) } }
                 Choice(R.drawable.ic_list_end, stringResource(R.string.add_to_queue)) { act { queue(track, QueuePlace.END) } }
-                if (abilities.radio) Choice(R.drawable.ic_radio, stringResource(R.string.start_radio)) {
+                if (abilities.radio && source?.podcasts != true) Choice(R.drawable.ic_radio, stringResource(R.string.start_radio)) {
                     act { Core.tap { startRadio(track.provider, track.id) } }
                 }
             }
             if (signedIn) {
-                val liked = track.id in kept.songs
+                val liked = track.id in kept.of(track.provider).songs
                 Choice(if (liked) R.drawable.ic_heart_filled else R.drawable.ic_heart, stringResource(if (liked) R.string.unlike else R.string.like)) {
                     act { Core.like(track, !liked) }
                 }
             }
             if (abilities.playlists) Choice(R.drawable.ic_list_plus, stringResource(R.string.add_to_playlist)) { act { navigator.adding = listOf(track) } }
-            if (sonora.offersDownloads(track.provider) && track.provider != phone && track.playable) when (sonora.trackDownload(track.provider, track.id)) {
+            if (sonora.offersDownloads(track.provider) && source?.phone != true && track.playable) when (sonora.trackDownload(track.provider, track.id)) {
                 null, DownloadState.FAILED -> Choice(R.drawable.ic_download, stringResource(R.string.download)) {
                     act { Core.act { downloadTracks(track.provider, listOf(track.id)) } }
                 }
@@ -100,8 +100,9 @@ fun TrackMenu(track: Track, close: () -> Unit) {
                     act { Core.act { removeDownloadedTracks(track.provider, listOf(track.id)) } }
                 }
             }
-            track.albumId?.let { Choice(R.drawable.ic_disc_3, stringResource(R.string.go_to_album)) { navigator.open(Screen.Album(track.provider, it)) } }
-            for (artist in track.artistRefs) artist.id?.let {
+            track.albumId?.let { Choice(R.drawable.ic_disc_3, stringResource(if (source?.podcasts == true) R.string.go_to_podcast else R.string.go_to_album)) { navigator.open(Screen.Album(track.provider, it)) } }
+            // The maker of a podcast is on its page, and an episode names the podcast itself.
+            if (source?.podcasts != true) for (artist in track.artistRefs) artist.id?.let {
                 Choice(R.drawable.ic_user_round, artist.name) { navigator.open(Screen.Artist(track.provider, it)) }
             }
             val ways = remember(track) { sonora.shareWays(track.provider, ItemKind.TRACK, track.id) }
@@ -158,7 +159,8 @@ fun PlaylistPicker(tracks: List<Track>, close: () -> Unit) {
         }
     }
     ModalBottomSheet(close) {
-        Heading(stringResource(R.string.add_to_playlist))
+        // A playlist belongs to one service, so only its own songs go into it.
+        Heading(stringResource(R.string.add_to_playlist), source = provider)
         LazyColumn {
             item { Choice(R.drawable.ic_plus, stringResource(R.string.new_playlist)) { naming = true } }
             val found = lists
@@ -166,7 +168,7 @@ fun PlaylistPicker(tracks: List<Track>, close: () -> Unit) {
                 found == null -> item { Waiting() }
                 found.isFailure -> item { Empty(describe(found.exceptionOrNull()!!), R.drawable.ic_circle_alert) }
                 else -> items(found.getOrThrow()) { list ->
-                    ItemRow(list.name, list.owner, lead = { Artwork(list.cover, Modifier.size(46.dp), empty = R.drawable.ic_list_music) }, onClick = {
+                    ItemRow(list.name, list.owner, source = provider, lead = { Artwork(list.cover, Modifier.size(46.dp), empty = R.drawable.ic_list_music) }, onClick = {
                         close()
                         Core.act {
                             val missing = ids - playlistHolds(provider, list.id, ids).toSet()

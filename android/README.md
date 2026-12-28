@@ -24,15 +24,18 @@ Android 11 or later runs it through its ARM translation.
 ## What works and what is missing
 
 The app has home, search, library, playlists, queue, radio, synced lyrics, downloads, equalizer,
-sleep timer, lock screen and headset controls. It plays streaming services, music servers and the
-music files on the phone.
+sleep timer, lock screen and headset controls. It plays streaming services, music servers, the music
+files on the phone and podcasts, all of them side by side.
 
-Tried out so far: YouTube Music, a Subsonic server and files on the phone. Sign-ins for Spotify,
+Tried out so far: YouTube Music, a Subsonic server, files on the phone and podcasts. Sign-ins for Spotify,
 Tidal, Deezer, SoundCloud, Jellyfin and Plex are built on the same core but have not been tried with
 a real account.
 
 Not there yet:
 
+- podcasts that only Spotify or YouTube has, since the core leaves podcasts out of every service
+- going on with an episode where it was left, once something else was played
+- telling that a song on two services is the same one
 - Apple Music, which plays only through a player of Apple's
 - Sonora Sessions, scrobbling, new releases and playing on other devices, which the core offers
 - translations, since the texts are English only
@@ -43,12 +46,32 @@ Not there yet:
 app/src/main/kotlin/org/sonorahq/sonora/
   model/      the core, and its state as flows. NativeHost is named by the core's library
   playback/   the media service: notification, audio focus, wake locks
-  files/      the music on the phone, served to the core as a Subsonic server of its own
+  files/      the music on the phone and podcasts, each served to the core as a Subsonic server
   web/        sign-in pages, what keeps the app going behind the browser, and the hidden page that
               mints YouTube's tokens
   ui/         theme, navigation and every screen
 scripts/icons.mjs   writes the desktop's SVG icons as vector drawables
 ```
+
+## All sources at once
+
+The desktop app shows one streaming account at a time. This app shows every account together, names
+the source on every row and card, and has a row of chips to narrow the pages down to one. The core
+answers for one account at a time, so the pages ask each and put the answers together
+(`model/Collate.kt`). It is never told that an account is on show, since going from one to another
+stops the music. A queue across sources starts with the songs of the first and takes in the rest
+behind them, 200 at most.
+
+A search asks the sources one after the other, because the core stops a search when the next begins.
+Hearts and playlists stay with the service they belong to.
+
+## Podcasts
+
+No service plays podcasts through the core, so the app reads the public RSS feeds they are published
+in and serves them the way it serves the files on the phone, on a port of its own. A podcast is an
+album to the core and an episode a song. Searches go to Apple's podcast directory, which needs no
+account, and the address of a feed can be searched for too. Followed podcasts are kept in the folder
+`podcasts` and read again when they are older than an hour and the app comes to the front.
 
 ## Music on the phone
 

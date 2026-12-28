@@ -31,19 +31,26 @@ enum class Tab(val title: Int, val icon: Int) {
 
 /** Every page the app has. A page of a service names the account it is read from. */
 sealed interface Screen {
+    /** The account the page is read from, for one that needs it to be there. */
+    val provider: String? get() = null
+
     data class Root(val tab: Tab) : Screen
-    data class Album(val provider: String, val id: String) : Screen
-    data class Artist(val provider: String, val id: String) : Screen
-    data class Playlist(val provider: String, val id: String) : Screen
-    data class Folder(val provider: String, val id: String, val name: String) : Screen
-    data class Browse(val provider: String, val page: BrowsePage, val title: String?) : Screen
-    data class History(val provider: String) : Screen
+    data class Album(override val provider: String, val id: String) : Screen
+    data class Artist(override val provider: String, val id: String) : Screen
+    data class Playlist(override val provider: String, val id: String) : Screen
+    data class Folder(override val provider: String, val id: String, val name: String) : Screen
+    data class Browse(override val provider: String, val page: BrowsePage, val title: String?) : Screen
+    /** What was played, on one account or on all of them. */
+    data class History(override val provider: String?) : Screen
     data object Settings : Screen
     data object Services : Screen
     data object Equalizer : Screen
     data object LyricsSettings : Screen
     data object Licences : Screen
 }
+
+/** Names what a page keeps of one account, apart from what it keeps of the others. */
+data class Of(val slug: String, val key: Any)
 
 /** A page on the stack. What it loaded stays with it until the listener goes back past it. */
 class Entry(val screen: Screen) {
@@ -53,6 +60,11 @@ class Entry(val screen: Screen) {
 
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> remember(key: Any, make: (CoroutineScope) -> T): T = memory.getOrPut(key) { make(scope) } as T
+
+    /** Drops what was read from accounts that are gone. Another listener may sign in to the same one. */
+    fun leave(present: Set<String>) {
+        memory.keys.removeAll { it is Of && it.slug !in present }
+    }
 
     fun close() = scope.cancel()
 
@@ -66,7 +78,7 @@ val LocalNavigator = staticCompositionLocalOf<Navigator> { error("no navigator")
 
 /**
  * Where the listener is: a stack of pages for every tab, and what lies over them. Only the main
- * thread may move it, since drawing the pages of another account moves it too.
+ * thread may move it, since drawing the pages after an account left moves it too.
  */
 class Navigator : ViewModel() {
     private val stacks: Map<Tab, SnapshotStateList<Entry>> =
@@ -80,8 +92,6 @@ class Navigator : ViewModel() {
     var menu by mutableStateOf<Track?>(null)
     /** The songs that look for a playlist to go into. */
     var adding by mutableStateOf<List<Track>?>(null)
-
-    private var account: String? = null
 
     val stack: List<Entry> get() = stacks.getValue(tab)
     val current: Entry get() = stack.last()
@@ -115,14 +125,12 @@ class Navigator : ViewModel() {
         if (stack.size > 1) shrink(tab, stack.size - 1) else tab = Tab.Home
     }
 
-    /** Starts every tab over when the pages show another account than before. */
-    fun follow(slug: String?) {
-        if (slug == account) return
-        account = slug
+    /** Closes the pages of accounts that are gone. */
+    fun follow(present: Set<String>) {
         for ((tab, stack) in stacks) {
-            stack.forEach(Entry::close)
-            stack.clear()
-            stack += Entry(Screen.Root(tab))
+            val gone = stack.indexOfFirst { entry -> entry.screen.provider.let { it != null && it !in present } }
+            if (gone > 0) shrink(tab, gone)
+            stack.forEach { it.leave(present) }
         }
     }
 

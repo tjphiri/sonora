@@ -54,7 +54,6 @@ import org.sonorahq.sonora.core.Sonora
 import org.sonorahq.sonora.core.StreamAsk
 import org.sonorahq.sonora.core.StreamLevel
 import org.sonorahq.sonora.core.StreamNetwork
-import org.sonorahq.sonora.files.PhoneFiles
 import org.sonorahq.sonora.model.Core
 
 /** The settings as the core has them, read again after every change made through [change]. */
@@ -93,14 +92,14 @@ private fun LinkRow(title: String, detail: String? = null, onClick: () -> Unit) 
     ItemRow(title, detail, onClick = onClick) { Glyph(R.drawable.ic_chevron_right, null, Modifier.padding(end = 12.dp), 18.dp) }
 
 @Composable
-fun SettingsPage(slug: String?) = Column(Modifier.fillMaxSize()) {
+fun SettingsPage() = Column(Modifier.fillMaxSize()) {
     val navigator = LocalNavigator.current
     val context = LocalContext.current
     val dials = dials() ?: return@Column
     val preferences = dials.now
     Bar(stringResource(R.string.settings))
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-        AccountRows(slug)
+        AccountRows()
         PlaybackRows(preferences, dials::change)
         if (preferences.equalizer != null) LinkRow(
             stringResource(R.string.equalizer), stringResource(if (preferences.equalizer?.on == true) R.string.on else R.string.off),
@@ -116,32 +115,33 @@ fun SettingsPage(slug: String?) = Column(Modifier.fillMaxSize()) {
 }
 
 @Composable
-private fun AccountRows(slug: String?) {
+private fun AccountRows() {
     val navigator = LocalNavigator.current
-    val accounts by Core.accounts.collectAsStateWithLifecycle()
-    val phone by PhoneFiles.slug.collectAsStateWithLifecycle()
     Heading(stringResource(R.string.accounts))
-    for (account in accounts) {
+    for (source in LocalSources.current.values) {
+        val account = source.account
         var menu by remember { mutableStateOf(false) }
-        val files = account.slug == phone
+        val own = source.phone || source.podcasts
         ItemRow(
-            if (files) stringResource(R.string.this_phone) else account.service,
+            if (own) source.name else account.service,
             when {
                 account.opening -> stringResource(R.string.connecting)
                 account.away -> stringResource(R.string.account_away)
                 !account.authenticated -> stringResource(R.string.guest)
-                files -> stringResource(R.string.phone_files)
+                source.phone -> stringResource(R.string.phone_files)
+                source.podcasts -> stringResource(R.string.podcasts_from_feeds)
                 else -> account.name
             },
-            active = account.slug == slug,
-            lead = { Glyph(if (files) R.drawable.ic_folder else serviceIcon(account.kind), null, size = 26.dp, tint = if (account.kind == "subsonic" && !files) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.onSurface) },
-            onClick = { Core.show(account.slug) },
+            lead = { SourceGlyph(source, 26.dp, MaterialTheme.colorScheme.onSurface) },
+            onClick = {
+                Core.narrow(account.slug)
+                navigator.select(Tab.Library)
+            },
         ) {
-            if (account.slug == slug) Glyph(R.drawable.ic_check, stringResource(R.string.shown_account), size = 18.dp)
             Box {
                 GlyphButton(R.drawable.ic_ellipsis, R.string.more) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(stringResource(if (files) R.string.remove else R.string.sign_out)) }, {
+                    DropdownMenuItem({ Text(stringResource(if (own) R.string.remove else R.string.sign_out)) }, {
                         menu = false
                         Core.signOut(account.slug)
                     }, leadingIcon = { Glyph(R.drawable.ic_log_out, null, size = 18.dp) })

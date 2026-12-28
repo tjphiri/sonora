@@ -37,6 +37,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import java.text.DateFormat
 import org.sonorahq.sonora.R
 import org.sonorahq.sonora.core.CoreException
 import org.sonorahq.sonora.core.Item
@@ -66,8 +68,11 @@ import org.sonorahq.sonora.core.ShelfLink
 import org.sonorahq.sonora.core.SignInProblem
 import org.sonorahq.sonora.core.Track
 import org.sonorahq.sonora.core.BrowsePage
+import org.sonorahq.sonora.files.Podcasts
 import org.sonorahq.sonora.model.Core
 import org.sonorahq.sonora.model.Cover
+import org.sonorahq.sonora.model.of
+import org.sonorahq.sonora.model.plays
 
 val Edge = 16.dp
 private val CardWidth = 148.dp
@@ -107,14 +112,17 @@ fun Muted(text: String, modifier: Modifier = Modifier, lines: Int = 1) = Text(
 )
 
 @Composable
-fun Heading(text: String, modifier: Modifier = Modifier, open: (() -> Unit)? = null) = Row(
+fun Heading(text: String, modifier: Modifier = Modifier, source: String? = null, open: (() -> Unit)? = null) = Row(
     modifier
         .fillMaxWidth()
         .then(if (open != null) Modifier.clickable(onClick = open) else Modifier)
         .padding(horizontal = Edge, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Text(text, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.weight(1f)) {
+        Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (source != null) SourceLine(source)
+    }
     if (open != null) Glyph(R.drawable.ic_chevron_right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -132,13 +140,14 @@ fun Bar(title: String, actions: @Composable RowScope.() -> Unit = {}) {
     )
 }
 
-/** The usual row of a list: a picture, two lines and what sits at the end. */
+/** The usual row of a list: a picture, two lines and what sits at the end. The second names the [source]. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ItemRow(
     title: String,
     detail: String?,
     modifier: Modifier = Modifier,
+    source: String? = null,
     enabled: Boolean = true,
     active: Boolean = false,
     lead: (@Composable () -> Unit)? = null,
@@ -163,7 +172,7 @@ fun ItemRow(
             title, maxLines = 1, overflow = TextOverflow.Ellipsis,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, style = MaterialTheme.typography.bodyLarge,
         )
-        if (!detail.isNullOrEmpty()) Muted(detail)
+        if (source != null) SourceLine(source, detail) else if (!detail.isNullOrEmpty()) Muted(detail)
     }
     end()
 }
@@ -177,8 +186,9 @@ fun TrackRow(track: Track, number: Boolean = false, onClick: () -> Unit) {
     val active = track.id.isNotEmpty() && playback?.track?.let { it.id == track.id && it.provider == track.provider } == true
     ItemRow(
         title = track.name,
-        detail = track.artists,
-        enabled = track.playable && track.id.isNotEmpty(),
+        detail = listOf(published(track), track.artists).joined(),
+        source = track.provider,
+        enabled = track.plays,
         active = active,
         lead = {
             when {
@@ -191,7 +201,7 @@ fun TrackRow(track: Track, number: Boolean = false, onClick: () -> Unit) {
         onClick = onClick,
     ) {
         if (track.explicit) Glyph(R.drawable.ic_explicit, stringResource(R.string.explicit), size = 16.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (track.id in kept.songs) Glyph(R.drawable.ic_heart_filled, stringResource(R.string.liked), Modifier.padding(start = 8.dp), 14.dp)
+        if (track.id in kept.of(track.provider).songs) Glyph(R.drawable.ic_heart_filled, stringResource(R.string.liked), Modifier.padding(start = 8.dp), 14.dp)
         if (track.durationMs > 0uL) Muted(clock(track.durationMs.toLong()), Modifier.padding(start = 8.dp))
         GlyphButton(R.drawable.ic_ellipsis, R.string.more) { navigator.menu = track }
     }
@@ -206,9 +216,26 @@ fun LazyListScope.tracks(tracks: List<Track>, origin: Origin?, numbered: Boolean
 fun playFrom(tracks: List<Track>, index: Int, origin: Origin?) {
     val chosen = tracks.getOrNull(index) ?: return
     // Rows the service cannot play have no place in the queue, so the index moves up past them.
-    val playable = tracks.filter { it.playable && it.id.isNotEmpty() && it.provider == chosen.provider }
-    val at = tracks.take(index).count { it in playable }
-    Core.tap { play(chosen.provider, playable.map(Track::id), at.toUInt(), origin) }
+    val playable = tracks.filter(Track::plays)
+    if (playable.any { it.provider != chosen.provider }) return Core.playMixed(tracks.drop(index).filter(Track::plays), origin)
+    Core.play(chosen.provider, playable.map(Track::id), tracks.take(index).count(Track::plays), origin)
+}
+
+/** Plays songs in a random order, from whichever sources they are. */
+fun shuffled(tracks: List<Track>, origin: Origin) {
+    val playable = tracks.filter(Track::plays)
+    val provider = playable.firstOrNull()?.provider ?: return
+    if (playable.any { it.provider != provider }) Core.playMixed(playable.shuffled(), origin)
+    else Core.playAll(provider, playable.map(Track::id), true, origin)
+}
+
+/** When an episode of a podcast came out. Nothing for a song. */
+@Composable
+fun published(track: Track): String? {
+    if (LocalSources.current[track.provider]?.podcasts != true) return null
+    return remember(track.id) {
+        Podcasts.episode(track.id)?.published?.takeIf { it > 0 }?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(it) }
+    }
 }
 
 fun play(item: Item) {
@@ -246,6 +273,7 @@ fun Card(item: Item, modifier: Modifier = Modifier) {
             fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium,
         )
         if (!shown.detail.isNullOrEmpty()) Muted(shown.detail)
+        SourceLine(item.provider)
     }
 }
 
@@ -263,20 +291,21 @@ fun shown(item: Item): Shown = when (item) {
 
 fun LazyListScope.shelf(@StringRes title: Int, items: List<Item>) = shelf(items) { Heading(stringResource(title)) }
 
-fun LazyListScope.shelf(title: String, items: List<Item>, open: (() -> Unit)? = null) =
-    shelf(items) { if (title.isNotEmpty()) Heading(title, open = open) }
+fun LazyListScope.shelf(title: String, items: List<Item>, source: String? = null, key: String? = null, open: (() -> Unit)? = null) =
+    shelf(items, key) { if (title.isNotEmpty()) Heading(title, source = source, open = open) }
 
-private fun LazyListScope.shelf(items: List<Item>, heading: @Composable () -> Unit) {
+private fun LazyListScope.shelf(items: List<Item>, key: String? = null, heading: @Composable () -> Unit) {
     if (items.isEmpty()) return
-    item(contentType = "heading") { heading() }
-    item(contentType = "shelf") {
+    item(key?.let { "$it heading" }, contentType = "heading") { heading() }
+    item(key, contentType = "shelf") {
         LazyRow(contentPadding = PaddingValues(horizontal = Edge - 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(items) { _, item -> Card(item, Modifier.width(CardWidth)) }
         }
     }
 }
 
-fun LazyListScope.shelves(provider: String, shelves: List<Shelf>, navigator: Navigator) = shelves.forEach { shelf ->
+/** A shelf as [provider] puts it together. Its heading names the source where a page has [several]. */
+fun LazyListScope.shelf(provider: String, shelf: Shelf, navigator: Navigator, several: Boolean = false, key: String? = null) {
     val open: (() -> Unit)? = when (val more = shelf.more) {
         is ShelfLink.Shelf -> ({ navigator.open(Screen.Browse(provider, BrowsePage.Shelf(more.id), shelf.title)) })
         ShelfLink.Picks -> ({ navigator.open(Screen.Browse(provider, BrowsePage.Picks, shelf.title)) })
@@ -284,7 +313,7 @@ fun LazyListScope.shelves(provider: String, shelves: List<Shelf>, navigator: Nav
         // The feed of new releases has no page here yet.
         ShelfLink.Releases, null -> null
     }
-    shelf(shelf.title, shelf.items, open)
+    shelf(shelf.title, shelf.items, provider.takeIf { several }, key, open)
 }
 
 @Composable

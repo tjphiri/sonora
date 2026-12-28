@@ -21,9 +21,22 @@
     <string name="off">Off</string>
     <string name="nothing_here">There is nothing here.</string>
 
-    <string name="welcome">Add a streaming service, your own music server or the music on this phone to start listening.</string>
-    <string name="home_empty">Your service has nothing to suggest yet. Play something and come back.</string>
+    <string name="welcome">Add a streaming service, your own music server the music on this phone or podcasts to start listening.</string>
+    <string name="home_empty">There is nothing to suggest yet. Play something and come back.</string>
     <string name="quick_picks">Quick picks</string>
+    <string name="search_hint_podcasts">Songs, albums, artists, podcasts or a link</string>
+    <string name="all_sources">All</string>
+    <string name="all_songs">Show all songs</string>
+    <string name="tap_to_retry">Tap to try again</string>
+    <string name="podcasts">Podcasts</string>
+    <string name="podcasts_hint">From their public feeds, no account needed. What you search for is also sent to Apple’s podcast directory.</string>
+    <string name="podcasts_from_feeds">From their public feeds</string>
+    <string name="podcasts_empty">Find a podcast with Search and tap its heart to follow it.</string>
+    <string name="episodes">Episodes</string>
+    <string name="new_episodes">New episodes</string>
+    <string name="follow">Follow</string>
+    <string name="unfollow">Stop following</string>
+    <string name="go_to_podcast">Go to podcast</string>
     <string name="search_hint">Songs, albums, artists or a link</string>
     <string name="no_results">Nothing found for “%1$s”.</string>
     <string name="best_match">Best match</string>
@@ -52,6 +65,7 @@
     </plurals>
 
     <string name="sort">Sort</string>
+    <string name="sort_mixed">Sources take turns</string>
     <string name="sort_title">Title</string>
     <string name="sort_artist">Artist</string>
     <string name="sort_album">Album</string>
@@ -152,7 +166,6 @@
     <string name="connecting">Connecting…</string>
     <string name="account_away">Cannot be reached right now</string>
     <string name="account_lapsed">%1$s signed you out. Sign in again to go on.</string>
-    <string name="shown_account">On show</string>
     <string name="sign_in">Sign in</string>
     <string name="sign_out">Sign out</string>
     <string name="server">Server address</string>

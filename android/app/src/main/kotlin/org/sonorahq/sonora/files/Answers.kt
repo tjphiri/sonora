@@ -15,8 +15,8 @@ class Asked(private val values: Map<String, List<String>>) {
 class Refusal(val code: Int, message: String) : Exception(message)
 
 /**
- * Answers the calls of the OpenSubsonic protocol from the songs on the phone. The core only plays
- * what a service hands it and its published build has none for files, so the app is that service.
+ * Answers the calls of the OpenSubsonic protocol from a [catalogue]. The core only plays what a
+ * service hands it and its published build has none for files, so the app is that service.
  */
 class Answers(private val catalogue: () -> Catalogue, private val shelf: Shelf, private val various: String) {
     /** The answer to [call] without its envelope, or a [Refusal]. */
@@ -40,14 +40,14 @@ class Answers(private val catalogue: () -> Catalogue, private val shelf: Shelf, 
         }
         "getSong" -> of("song", song(catalogue().song(asked["id"]) ?: missing()))
         "getAlbumList2" -> of("albumList2", of("album", listed(asked).page(asked, "size", "offset", 10).json(::album)))
-        "getRandomSongs" -> of("randomSongs", songs(catalogue().songs.shuffled().take(asked.number("size") ?: 10)))
-        "getSongsByGenre" -> of("songsByGenre", songs(catalogue().inGenre(asked["genre"]).page(asked, "count", "offset", 10)))
+        "getRandomSongs" -> of("randomSongs", listing(catalogue().songs.shuffled().take(asked.number("size") ?: 10)))
+        "getSongsByGenre" -> of("songsByGenre", listing(catalogue().inGenre(asked["genre"]).page(asked, "count", "offset", 10)))
         "getGenres" -> of("genres", of("genre", genres()))
         "getStarred2" -> of("starred2", starred())
         "search3" -> of("searchResult3", found(asked))
-        "getTopSongs" -> of("topSongs", songs(top(asked["artist"]).take(asked.number("count") ?: 50)))
-        "getSimilarSongs" -> of("similarSongs", songs(similar(asked)))
-        "getSimilarSongs2" -> of("similarSongs2", songs(similar(asked)))
+        "getTopSongs" -> of("topSongs", listing(top(asked["artist"]).take(asked.number("count") ?: 50)))
+        "getSimilarSongs" -> of("similarSongs", listing(similar(asked)))
+        "getSimilarSongs2" -> of("similarSongs2", listing(similar(asked)))
         "getPlaylists" -> of("playlists", of("playlist", shelf.playlists().json(::playlist)))
         "getPlaylist" -> of("playlist", filled(shelf.playlist(asked["id"]) ?: missing()))
         "createPlaylist" -> of("playlist", filled(created(asked)))
@@ -159,7 +159,9 @@ class Answers(private val catalogue: () -> Catalogue, private val shelf: Shelf, 
         } ?: missing()
     }
 
-    private fun songs(songs: List<Song>) = of("song", songs.json(::song))
+    fun songs(songs: List<Song>) = songs.json(::song)
+
+    private fun listing(songs: List<Song>) = of("song", songs(songs))
 
     private fun song(song: Song): JSONObject {
         val plays = shelf.plays(song.id)
@@ -171,7 +173,7 @@ class Answers(private val catalogue: () -> Catalogue, private val shelf: Shelf, 
             .put("displayAlbumArtist", album?.artist)
             .put("coverArt", song.id)
             .put("track", song.track.above(0)).put("discNumber", song.disc).put("year", song.year.above(0))
-            .put("genre", song.genre).put("duration", song.seconds).put("size", song.bytes)
+            .put("genre", song.genre).put("duration", song.seconds.above(0)).put("size", song.bytes.above(0))
             .put("bitRate", song.kbps.above(0)).put("contentType", song.type)
             .put("created", stamp(song.added * 1000))
             .put("starred", shelf.starred(song.id)?.let(::stamp))
@@ -218,7 +220,7 @@ private fun of(name: String, value: Any): JSONObject = JSONObject().put(name, va
 private inline fun done(work: () -> Unit): JSONObject = JSONObject().also { work() }
 private fun <T> List<T>.json(shape: (T) -> JSONObject) = JSONArray(map(shape))
 private fun stamp(ms: Long): String = Instant.ofEpochMilli(ms).toString()
-private fun Int.above(floor: Int): Int? = takeIf { it > floor }
+private fun <T : Comparable<T>> T.above(floor: T): T? = takeIf { it > floor }
 
 private fun <T> List<T>.page(asked: Asked, count: String, offset: String, usual: Int = 20): List<T> =
     drop((asked.number(offset) ?: 0).coerceAtLeast(0)).take((asked.number(count) ?: usual).coerceAtLeast(0))

@@ -76,6 +76,7 @@ import org.sonorahq.sonora.core.Status
 import org.sonorahq.sonora.core.Track
 import org.sonorahq.sonora.model.Core
 import org.sonorahq.sonora.model.Position
+import org.sonorahq.sonora.model.of
 import org.sonorahq.sonora.model.sounds
 
 /** Where [from] has got to by [now], since the core reports a playing song only now and then. */
@@ -113,7 +114,7 @@ fun MiniPlayer(playback: Playback, open: () -> Unit) {
             Artwork(track.cover, Modifier.size(42.dp))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                Muted(track.artists)
+                SourceLine(track.provider, track.artists)
             }
             PlayPause(playback, small = true)
             GlyphButton(R.drawable.ic_skip_forward, R.string.next, enabled = playback.hasNext) { Core.tap { next() } }
@@ -216,9 +217,10 @@ private fun Controls(playback: Playback, track: Track, side: Side, turn: (Side) 
                 Text(track.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
                 val artist = track.artistRefs.firstNotNullOfOrNull { it.id }
                 Muted(track.artists, if (artist == null) Modifier else Modifier.clickable { navigator.open(Screen.Artist(track.provider, artist)) })
+                SourceLine(track.provider, published(track))
             }
             if (Core.account(track.provider)?.authenticated == true) {
-                val liked = track.id in kept.songs
+                val liked = track.id in kept.of(track.provider).songs
                 GlyphButton(if (liked) R.drawable.ic_heart_filled else R.drawable.ic_heart, if (liked) R.string.unlike else R.string.like) {
                     Core.like(track, !liked)
                 }
@@ -345,7 +347,7 @@ private fun QueueList() {
 private fun QueueRow(song: Queued, index: Int, last: Int) {
     var menu by remember { mutableStateOf(false) }
     ItemRow(
-        song.track.name, song.track.artists, lead = { Artwork(song.track.cover, Modifier.size(42.dp)) },
+        song.track.name, song.track.artists, source = song.track.provider, lead = { Artwork(song.track.cover, Modifier.size(42.dp)) },
         onLongClick = { menu = true }, onClick = { Core.tap { jump(song.uid) } },
     ) {
         Box {
